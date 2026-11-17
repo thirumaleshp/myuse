@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_devices_name">MyUse</string>
+    <string name="widget_panel_name">MyUse + graph/apps</string>
+    <string name="widget_devices_description">Today\'s screen time across your devices</string>
+    <string name="widget_panel_description">Today\'s screen time with a 7-day graph or top apps</string>
+</resources>

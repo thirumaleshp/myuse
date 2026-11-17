@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -29,6 +30,10 @@ android {
         versionName = flutter.versionName
     }
 
+    buildFeatures {
+        compose = true
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -49,6 +54,7 @@ flutter {
 }
 
 dependencies {
+    implementation("androidx.glance:glance-appwidget:1.2.0")
     testImplementation("junit:junit:4.13.2")
     // The Android stub of org.json throws in JVM unit tests; use the real one.
     testImplementation("org.json:json:20240303")
