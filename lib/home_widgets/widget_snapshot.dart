@@ -16,7 +16,7 @@ class WidgetSnapshot {
     required List<UsageRow> rows,
     required DateTime now,
   }) {
-    final today = dayOf(now);
+    final today = dayOf(now.toLocal());
     final from = DateTime(today.year, today.month, today.day - (_weekDays - 1));
     final week = summarize(rows, devices, from: from, to: today);
     final todaySummary = summarize(rows, devices, from: today, to: today);
@@ -78,20 +78,40 @@ class WidgetSnapshot {
     required List<AppUsage> localToday,
     required DateTime now,
   }) {
-    final Map<String, dynamic> snap;
     try {
-      if (previous['signedOut'] == true || previous['v'] != 1) return previous;
-      snap = jsonDecode(jsonEncode(previous)) as Map<String, dynamic>;
-      final prevDay = snap['day'] as String;
-      parseDayKey(prevDay);
-      (snap['devices'] as List).cast<Map<String, dynamic>>();
-      (snap['week'] as List).cast<Map<String, dynamic>>();
-      (snap['topAppsByDevice'] as Map).cast<String, dynamic>();
+      return _withLocalTotals(
+        previous,
+        deviceId: deviceId,
+        localToday: localToday,
+        now: now,
+      );
     } catch (_) {
       return previous;
     }
+  }
 
-    final today = dayOf(now);
+  static Map<String, dynamic> _withLocalTotals(
+    Map<String, dynamic> previous, {
+    required String deviceId,
+    required List<AppUsage> localToday,
+    required DateTime now,
+  }) {
+    if (previous['signedOut'] == true || previous['v'] != 1) return previous;
+    final snap = jsonDecode(jsonEncode(previous)) as Map<String, dynamic>;
+    parseDayKey(snap['day'] as String);
+    final known = snap['devices'] as List;
+    if (!known.any((d) => (d as Map)['id'] == deviceId)) return previous;
+    for (final d in known) {
+      (d as Map)['id'] as String;
+      d['platform'] as String;
+    }
+    for (final e in snap['week'] as List) {
+      (e as Map)['day'] as String;
+      e['byDevice'] as Map;
+    }
+    (snap['topAppsByDevice'] as Map).cast<String, dynamic>();
+
+    final today = dayOf(now.toLocal());
     final todayKey = dayKey(today);
     final devices = (snap['devices'] as List).cast<Map<String, dynamic>>();
     final byDevice = (snap['topAppsByDevice'] as Map).cast<String, dynamic>();
@@ -111,7 +131,9 @@ class WidgetSnapshot {
       snap['week'] = [
         for (var i = _weekDays - 1; i >= 0; i--)
           () {
-            final key = dayKey(DateTime(today.year, today.month, today.day - i));
+            final key = dayKey(
+              DateTime(today.year, today.month, today.day - i),
+            );
             return oldWeek[key] ??
                 {
                   'day': key,
@@ -133,7 +155,8 @@ class WidgetSnapshot {
       (todayEntry['byDevice'] as Map)[deviceId] = total;
     }
 
-    final sorted = [...localToday]..sort((a, b) {
+    final sorted = [...localToday]
+      ..sort((a, b) {
         final c = b.seconds.compareTo(a.seconds);
         return c != 0 ? c : a.appName.compareTo(b.appName);
       });
@@ -145,21 +168,24 @@ class WidgetSnapshot {
     final platformById = {
       for (final d in devices) d['id'] as String: d['platform'] as String,
     };
-    final all = <Map<String, dynamic>>[
-      for (final e in byDevice.entries)
-        for (final a in (e.value as List).cast<Map<String, dynamic>>())
-          {
-            'deviceId': e.key,
-            'platform': platformById[e.key] ?? 'unknown',
-            'appName': a['appName'],
-            'seconds': a['seconds'],
-          },
-    ]..sort((a, b) {
-        final c = (b['seconds'] as int).compareTo(a['seconds'] as int);
-        return c != 0
-            ? c
-            : (a['appName'] as String).compareTo(b['appName'] as String);
-      });
+    final all =
+        <Map<String, dynamic>>[
+          for (final e in byDevice.entries)
+            for (final a in (e.value as List).cast<Map<String, dynamic>>())
+              {
+                'deviceId': e.key,
+                'platform': platformById[e.key] ?? 'unknown',
+                'appName': a['appName'],
+                'seconds': a['seconds'],
+              },
+        ]..sort((a, b) {
+          final c = (b['seconds'] as int).compareTo(a['seconds'] as int);
+          if (c != 0) return c;
+          final n = (a['appName'] as String).compareTo(b['appName'] as String);
+          return n != 0
+              ? n
+              : (a['deviceId'] as String).compareTo(b['deviceId'] as String);
+        });
     snap['topAppsAll'] = all.take(_topN).toList();
     return snap;
   }
