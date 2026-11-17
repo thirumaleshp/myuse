@@ -1,0 +1,71 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myuse/core/models.dart';
+import 'package:myuse/data/local_store.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  final day = DateTime(2026, 11, 17);
+  late LocalStore store;
+
+  DayAppDelta d(String id, int s, {DateTime? at, String? name}) => DayAppDelta(
+    day: at ?? day,
+    appId: id,
+    appName: name ?? id,
+    seconds: s,
+  );
+
+  setUp(() async {
+    sqfliteFfiInit();
+    store = await LocalStore.open(path: inMemoryDatabasePath);
+  });
+
+  test('addDeltas accumulates', () async {
+    await store.addDeltas([d('chrome', 5)]);
+    await store.addDeltas([d('chrome', 5)]);
+    final t = await store.dayTotals(day);
+    expect(t, [const AppUsage(appId: 'chrome', appName: 'chrome', seconds: 10)]);
+  });
+
+  test('addDeltas with duplicate keys in one batch sums them', () async {
+    await store.addDeltas([d('chrome', 5), d('chrome', 7), d('code', 1)]);
+    final t = await store.dayTotals(day);
+    expect(t.firstWhere((a) => a.appId == 'chrome').seconds, 12);
+    expect(t.firstWhere((a) => a.appId == 'code').seconds, 1);
+  });
+
+  test('dayTotals sorts by seconds descending', () async {
+    await store.addDeltas([d('a', 1), d('b', 9), d('c', 5)]);
+    final t = await store.dayTotals(day);
+    expect(t.map((e) => e.appId), ['b', 'c', 'a']);
+  });
+
+  test('replaceDay overwrites', () async {
+    await store.addDeltas([d('chrome', 5), d('code', 3)]);
+    await store.replaceDay(day, [
+      const AppUsage(appId: 'slack', appName: 'Slack', seconds: 20),
+    ]);
+    final t = await store.dayTotals(day);
+    expect(t, [const AppUsage(appId: 'slack', appName: 'Slack', seconds: 20)]);
+  });
+
+  test('unsynced day stays unsynced until marked', () async {
+    await store.addDeltas([d('chrome', 5)]);
+    expect(await store.unsyncedDays(), [day]);
+    await store.markSynced(day);
+    expect(await store.unsyncedDays(), isEmpty);
+    await store.addDeltas([d('chrome', 1)]);
+    expect(await store.unsyncedDays(), [day]);
+  });
+
+  test('unsyncedDays ascending', () async {
+    final d1 = DateTime(2026, 11, 15);
+    await store.addDeltas([d('a', 1, at: day), d('a', 1, at: d1)]);
+    expect(await store.unsyncedDays(), [d1, day]);
+  });
+
+  test('each open gives a fresh database', () async {
+    await store.addDeltas([d('chrome', 5)]);
+    final other = await LocalStore.open(path: inMemoryDatabasePath);
+    expect(await other.dayTotals(day), isEmpty);
+  });
+}
