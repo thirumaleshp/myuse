@@ -3,12 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/core/day.dart';
 import 'package:myuse/core/models.dart';
+import 'package:myuse/data/local_store.dart';
 import 'package:myuse/ui/dashboard_data.dart';
 import 'package:myuse/ui/dashboard_screen.dart';
+import 'package:myuse/ui/providers.dart';
 import 'package:myuse/ui/theme.dart';
 import 'package:myuse/ui/widgets/device_status.dart';
 import 'package:myuse/ui/widgets/total_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class FakeSource implements DashboardSource {
   final List<DeviceInfo> devices;
@@ -64,6 +67,7 @@ Widget _app(DashboardSource source) => ProviderScope(
 );
 
 void main() {
+  _localTests();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('formatDuration', () {
@@ -106,5 +110,55 @@ void main() {
     expect(find.text('Offline — showing last synced data'), findsOneWidget);
     expect(find.text('1h 30m'), findsOneWidget);
     expect(find.text('chrome.exe'), findsOneWidget);
+  });
+}
+
+void _localTests() {
+  testWidgets('offline replaces this device rows with local totals', (
+    tester,
+  ) async {
+    sqfliteFfiInit();
+    late LocalStore store;
+    await tester.runAsync(() async {
+      store = await LocalStore.open(path: inMemoryDatabasePath);
+      await store.replaceDay(_today, [
+        const AppUsage(appId: 'code.exe', appName: 'code.exe', seconds: 600),
+      ]);
+    });
+    SharedPreferences.setMockInitialValues({
+      'dash_cache_today': encodeCache(_devices, _rows),
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardSourceProvider.overrideWithValue(ThrowingSource()),
+          deviceIdProvider.overrideWith((ref) => 'pc'),
+          localStoreProvider.overrideWithValue(store),
+        ],
+        child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Offline — showing last synced data'), findsOneWidget);
+    // Local pc 10m + cached ph 30m; the stale cached pc 1h is gone.
+    expect(find.text('40m'), findsOneWidget);
+    expect(find.text('code.exe'), findsOneWidget);
+    expect(find.text('chrome.exe'), findsNothing);
+    expect(find.text('YouTube'), findsOneWidget);
+  });
+
+  testWidgets('no cache and fetch fails shows retry', (tester) async {
+    await tester.pumpWidget(_app(ThrowingSource()));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Couldn't load usage. Pull down or tap Retry."),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

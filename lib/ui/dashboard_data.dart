@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -182,7 +183,8 @@ Future<List<UsageRow>> _withLocalRows(
       }
     }
     return [...cached.where((r) => r.deviceId != deviceId), ...local];
-  } catch (_) {
+  } catch (e) {
+    debugPrint('Merging local rows failed: $e');
     return cached;
   }
 }

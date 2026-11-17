@@ -63,6 +63,11 @@ class _RangeView extends ConsumerWidget {
       );
     }
     ref.invalidate(dashboardDataProvider(range));
+    try {
+      await ref.read(dashboardDataProvider(range).future);
+    } catch (_) {
+      // The error state is rendered by the provider's own consumers.
+    }
   }
 
   @override
@@ -72,14 +77,24 @@ class _RangeView extends ConsumerWidget {
       onRefresh: () => _refresh(context, ref),
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => ListView(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Could not load usage: $e'),
-            ),
-          ],
-        ),
+        error: (e, _) {
+          debugPrint('Dashboard load failed: $e');
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(24),
+            children: [
+              const Text("Couldn't load usage. Pull down or tap Retry."),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(
+                  onPressed: () => ref.invalidate(dashboardDataProvider(range)),
+                  child: const Text('Retry'),
+                ),
+              ),
+            ],
+          );
+        },
         data: (data) => _Body(data: data),
       ),
     );
