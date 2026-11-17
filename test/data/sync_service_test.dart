@@ -28,6 +28,34 @@ class FakeUploader implements UsageUploader {
   Future<void> touchDevice(String deviceId) async => touches++;
 }
 
+/// Delegates to a real store; dayTotals throws once when [failDayTotals].
+class FlakyStore implements LocalStore {
+  final LocalStore inner;
+  bool failDayTotals = false;
+  FlakyStore(this.inner);
+
+  @override
+  Future<List<AppUsage>> dayTotals(DateTime day) async {
+    if (failDayTotals) {
+      failDayTotals = false;
+      throw StateError('db');
+    }
+    return inner.dayTotals(day);
+  }
+
+  @override
+  Future<void> addDeltas(List<DayAppDelta> d) => inner.addDeltas(d);
+  @override
+  Future<void> replaceDay(DateTime day, List<AppUsage> a) =>
+      inner.replaceDay(day, a);
+  @override
+  Future<List<DateTime>> unsyncedDays() => inner.unsyncedDays();
+  @override
+  Future<void> markSynced(DateTime day) => inner.markSynced(day);
+  @override
+  Future<void> markDirty(DateTime day) => inner.markDirty(day);
+}
+
 void main() {
   final day = DateTime(2026, 11, 17);
   late LocalStore store;
@@ -54,9 +82,39 @@ void main() {
 
   test('failed upsert leaves day dirty', () async {
     fake.fail = true;
-    await svc.syncNow();
+    await expectLater(svc.syncNow(), throwsException);
     expect(await store.unsyncedDays(), [day]);
     expect(fake.touches, 0);
+  });
+
+  test('dayTotals failure re-dirties day', () async {
+    final flaky = FlakyStore(store)..failDayTotals = true;
+    final s = SyncService(repo: fake, store: flaky, deviceId: 'dev');
+    await expectLater(s.syncNow(), throwsStateError);
+    expect(await store.unsyncedDays(), [day]);
+    await s.syncNow();
+    expect(await store.unsyncedDays(), isEmpty);
+    expect(fake.upserts, [day]);
+  });
+
+  test('failure on first day does not upload later days', () async {
+    final later = DateTime(2026, 11, 18);
+    await store.addDeltas([
+      DayAppDelta(day: later, appId: 'a', appName: 'A', seconds: 1),
+    ]);
+    fake.fail = true;
+    await expectLater(svc.syncNow(), throwsException);
+    expect(fake.upserts, isEmpty);
+    expect(await store.unsyncedDays(), [day, later]);
+  });
+
+  test('syncNow can run again after a failure', () async {
+    fake.fail = true;
+    await expectLater(svc.syncNow(), throwsException);
+    fake.fail = false;
+    await svc.syncNow();
+    expect(await store.unsyncedDays(), isEmpty);
+    expect(fake.upserts, [day]);
   });
 
   test('delta arriving after read keeps day dirty', () async {

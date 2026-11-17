@@ -20,6 +20,17 @@ create table app_usage (
 
 create index on app_usage(user_id, day);
 
+create function set_updated_at() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+create trigger app_usage_set_updated_at before update on app_usage
+  for each row execute function set_updated_at();
+
 alter table devices enable row level security;
 alter table app_usage enable row level security;
 
@@ -35,9 +46,18 @@ create policy devices_delete on devices for delete
 create policy app_usage_select on app_usage for select
   using (user_id = auth.uid());
 create policy app_usage_insert on app_usage for insert
-  with check (user_id = auth.uid());
+  with check (
+    user_id = auth.uid()
+    and exists (select 1 from devices d
+                where d.id = device_id and d.user_id = auth.uid())
+  );
 create policy app_usage_update on app_usage for update
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and exists (select 1 from devices d
+                where d.id = device_id and d.user_id = auth.uid())
+  );
 create policy app_usage_delete on app_usage for delete
   using (user_id = auth.uid());
 
