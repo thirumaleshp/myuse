@@ -1,0 +1,110 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:myuse/core/day.dart';
+import 'package:myuse/core/models.dart';
+import 'package:myuse/ui/dashboard_data.dart';
+import 'package:myuse/ui/dashboard_screen.dart';
+import 'package:myuse/ui/theme.dart';
+import 'package:myuse/ui/widgets/device_status.dart';
+import 'package:myuse/ui/widgets/total_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class FakeSource implements DashboardSource {
+  final List<DeviceInfo> devices;
+  final List<UsageRow> rows;
+  FakeSource(this.devices, this.rows);
+
+  @override
+  Future<List<DeviceInfo>> fetchDevices() async => devices;
+
+  @override
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async => rows;
+}
+
+class ThrowingSource implements DashboardSource {
+  @override
+  Future<List<DeviceInfo>> fetchDevices() async => throw Exception('offline');
+
+  @override
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async =>
+      throw Exception('offline');
+}
+
+final _today = dayOf(DateTime.now());
+final _devices = [
+  DeviceInfo(
+    id: 'pc',
+    name: 'My PC',
+    platform: 'windows',
+    lastSeenAt: DateTime.now().subtract(const Duration(minutes: 2)),
+  ),
+  const DeviceInfo(id: 'ph', name: 'My Phone', platform: 'android'),
+];
+final _rows = [
+  UsageRow(
+    deviceId: 'pc',
+    day: _today,
+    appId: 'chrome.exe',
+    appName: 'chrome.exe',
+    seconds: 3600,
+  ),
+  UsageRow(
+    deviceId: 'ph',
+    day: _today,
+    appId: 'com.google.android.youtube',
+    appName: 'YouTube',
+    seconds: 1800,
+  ),
+];
+
+Widget _app(DashboardSource source) => ProviderScope(
+  overrides: [dashboardSourceProvider.overrideWithValue(source)],
+  child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
+);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('formatDuration', () {
+    expect(formatDuration(21720), '6h 02m');
+    expect(formatDuration(2880), '48m');
+    expect(formatDuration(30), '<1m');
+  });
+
+  test('formatAgo', () {
+    final now = DateTime(2026, 1, 10, 12);
+    expect(formatAgo(null, now), 'never');
+    expect(
+      formatAgo(now.subtract(const Duration(seconds: 30)), now),
+      'just now',
+    );
+    expect(
+      formatAgo(now.subtract(const Duration(minutes: 11)), now),
+      '11 min ago',
+    );
+    expect(formatAgo(now.subtract(const Duration(hours: 5)), now), '5 h ago');
+    expect(formatAgo(now.subtract(const Duration(days: 3)), now), '3 d ago');
+  });
+
+  testWidgets('today shows total and top app', (tester) async {
+    await tester.pumpWidget(_app(FakeSource(_devices, _rows)));
+    await tester.pumpAndSettle();
+    expect(find.text('1h 30m'), findsOneWidget);
+    expect(find.text('chrome.exe'), findsOneWidget);
+    expect(find.text('Offline — showing last synced data'), findsNothing);
+    expect(find.text('synced 2 min ago'), findsOneWidget);
+    expect(find.text('synced never'), findsOneWidget);
+  });
+
+  testWidgets('offline shows cached data and banner', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'dash_cache_today': encodeCache(_devices, _rows),
+    });
+    await tester.pumpWidget(_app(ThrowingSource()));
+    await tester.pumpAndSettle();
+    expect(find.text('Offline — showing last synced data'), findsOneWidget);
+    expect(find.text('1h 30m'), findsOneWidget);
+    expect(find.text('chrome.exe'), findsOneWidget);
+  });
+}

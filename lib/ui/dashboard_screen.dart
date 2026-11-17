@@ -1,14 +1,140 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Placeholder; Task 8 replaces this with the real dashboard.
+import 'dashboard_data.dart';
+import 'device_detail_screen.dart';
+import 'providers.dart';
+import 'settings_screen.dart';
+import 'widgets/app_tile.dart';
+import 'widgets/device_split_bar.dart';
+import 'widgets/device_status.dart';
+import 'widgets/total_card.dart';
+import 'widgets/week_chart.dart';
+
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('MyUse')),
-      body: const Center(child: Text('Dashboard coming soon')),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('MyUse'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.settings),
+              tooltip: 'Settings',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+              ),
+            ),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Today'),
+              Tab(text: 'Week'),
+            ],
+          ),
+        ),
+        body: const TabBarView(
+          children: [
+            _RangeView(range: DashRange.today),
+            _RangeView(range: DashRange.week),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RangeView extends ConsumerWidget {
+  final DashRange range;
+  const _RangeView({required this.range});
+
+  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final service = await ref.read(syncServiceProvider.future);
+      await service.syncNow();
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Sync failed — showing last data')),
+      );
+    }
+    ref.invalidate(dashboardDataProvider(range));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(dashboardDataProvider(range));
+    return RefreshIndicator(
+      onRefresh: () => _refresh(context, ref),
+      child: async.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Could not load usage: $e'),
+            ),
+          ],
+        ),
+        data: (data) => _Body(data: data),
+      ),
+    );
+  }
+}
+
+class _Body extends StatelessWidget {
+  final DashboardData data;
+  const _Body({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = data.summary;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (data.offline)
+          MaterialBanner(
+            content: const Text('Offline — showing last synced data'),
+            leading: const Icon(Icons.cloud_off),
+            actions: const [SizedBox.shrink()],
+          ),
+        TotalCard(totalSeconds: summary.totalSeconds),
+        const SizedBox(height: 12),
+        if (data.range == DashRange.week)
+          WeekChart(
+            secondsByDayByDevice: summary.secondsByDayByDevice,
+            devices: data.devices,
+          )
+        else
+          DeviceSplitBar(
+            devices: data.devices,
+            secondsByDevice: summary.secondsByDevice,
+          ),
+        const SizedBox(height: 16),
+        Text('Top apps', style: Theme.of(context).textTheme.titleMedium),
+        for (final app in summary.topApps.take(10)) AppTile(app: app),
+        if (summary.topApps.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Text('No usage recorded yet'),
+          ),
+        const SizedBox(height: 16),
+        Text('Devices', style: Theme.of(context).textTheme.titleMedium),
+        DeviceStatus(
+          devices: data.devices,
+          onTap: (d) => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  DeviceDetailScreen(deviceId: d.id, range: data.range),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
