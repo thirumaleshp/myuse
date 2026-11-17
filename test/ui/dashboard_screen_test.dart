@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/core/day.dart';
 import 'package:myuse/core/models.dart';
 import 'package:myuse/data/local_store.dart';
+import 'package:myuse/data/sync_service.dart';
 import 'package:myuse/ui/dashboard_data.dart';
 import 'package:myuse/ui/dashboard_screen.dart';
 import 'package:myuse/ui/providers.dart';
@@ -68,6 +69,7 @@ Widget _app(DashboardSource source) => ProviderScope(
 
 void main() {
   _localTests();
+  _refreshButtonTest();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('formatDuration', () {
@@ -160,5 +162,65 @@ void _localTests() {
       findsOneWidget,
     );
     expect(find.text('Retry'), findsOneWidget);
+  });
+}
+
+class CountingSync implements SyncService {
+  int calls = 0;
+
+  @override
+  Future<void> syncNow() async => calls++;
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+/// Returns [first] on the first fetchRows, [later] afterwards.
+class ChangingSource implements DashboardSource {
+  final List<UsageRow> first;
+  final List<UsageRow> later;
+  int fetches = 0;
+  ChangingSource(this.first, this.later);
+
+  @override
+  Future<List<DeviceInfo>> fetchDevices() async => _devices;
+
+  @override
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async =>
+      fetches++ == 0 ? first : later;
+}
+
+void _refreshButtonTest() {
+  testWidgets('refresh button syncs and reloads data', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sync = CountingSync();
+    final source = ChangingSource(_rows, [
+      UsageRow(
+        deviceId: 'pc',
+        day: _today,
+        appId: 'code.exe',
+        appName: 'code.exe',
+        seconds: 7200,
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardSourceProvider.overrideWithValue(source),
+          syncServiceProvider.overrideWith((ref) async => sync),
+        ],
+        child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1h 30m'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(sync.calls, 1);
+    expect(find.text('2h 00m'), findsWidgets);
+    expect(find.text('1h 30m'), findsNothing);
+    expect(source.fetches, greaterThan(1));
+    expect(find.text('code.exe'), findsOneWidget);
   });
 }

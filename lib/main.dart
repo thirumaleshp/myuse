@@ -12,6 +12,7 @@ import 'background/windows_shell.dart';
 import 'data/local_store.dart';
 import 'platform/windows/foreground_probe.dart';
 import 'platform/windows/win_tracker.dart';
+import 'ui/dashboard_data.dart';
 import 'ui/providers.dart';
 
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
@@ -77,6 +78,7 @@ Future<void> _start(List<String> args) async {
     await initWindowsShell(
       tracker: tracker,
       syncNow: () => _syncCurrentSession(container),
+      onShown: () => container.invalidate(dashboardDataProvider),
       args: args,
     );
   }
@@ -96,13 +98,14 @@ Future<void> _start(List<String> args) async {
   );
 }
 
-/// Syncs through the signed-in session's service, if there is one. Never
-/// throws, so timers and the quit path can call it directly.
+/// Syncs through the signed-in session's service, if there is one, then
+/// reloads the dashboard. Never throws, so timers and the quit path can call it directly.
 Future<void> _syncCurrentSession(ProviderContainer container) async {
   try {
     if (Supabase.instance.client.auth.currentSession == null) return;
     final service = await container.read(syncServiceProvider.future);
     await service.syncNow();
+    container.invalidate(dashboardDataProvider);
   } catch (e) {
     debugPrint('Background sync failed: $e');
   }

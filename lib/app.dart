@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'data/session_refresh.dart';
+import 'ui/dashboard_data.dart';
 import 'ui/dashboard_screen.dart';
 import 'ui/permission_screen.dart';
 import 'ui/providers.dart';
 import 'ui/sign_in_screen.dart';
 import 'ui/theme.dart';
+
+const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 
 class MissingConfigApp extends StatelessWidget {
   final String message;
@@ -103,7 +107,16 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && Platform.isAndroid) _sync();
+    if (state == AppLifecycleState.resumed && Platform.isAndroid) _onResume();
+  }
+
+  Future<void> _onResume() async {
+    // The worker may have rotated the refresh token; adopt it before syncing.
+    await adoptPersistedSession(_supabaseUrl);
+    if (!mounted) return;
+    // Show other devices' latest data even if this device's sync fails.
+    ref.invalidate(dashboardDataProvider);
+    await _sync();
   }
 
   Future<void> _checkPermission() async {
@@ -126,6 +139,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     try {
       final service = await ref.read(syncServiceProvider.future);
       await service.syncNow();
+      if (mounted) ref.invalidate(dashboardDataProvider);
     } catch (e) {
       debugPrint('Sync failed: $e');
     }

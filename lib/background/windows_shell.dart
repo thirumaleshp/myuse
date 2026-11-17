@@ -48,10 +48,12 @@ Future<void> quitSequence({
 }
 
 /// Sets up the Windows tray icon, hide-on-close, start at login and the
-/// 5-minute periodic sync. [syncNow] must not throw.
+/// 5-minute periodic sync. [syncNow] must not throw. [onShown] runs when the
+/// window is opened from the tray or gains focus, to reload the dashboard.
 Future<void> initWindowsShell({
   required WinTracker tracker,
   required Future<void> Function() syncNow,
+  void Function()? onShown,
   List<String> args = const [],
 }) async {
   await windowManager.ensureInitialized();
@@ -70,7 +72,7 @@ Future<void> initWindowsShell({
     }
   }
 
-  final shell = _WindowsShell(tracker, syncNow);
+  final shell = _WindowsShell(tracker, syncNow, onShown);
   await windowManager.setPreventClose(true);
   windowManager.addListener(shell);
   trayManager.addListener(shell);
@@ -100,14 +102,19 @@ Future<void> initWindowsShell({
 class _WindowsShell with TrayListener, WindowListener {
   final WinTracker tracker;
   final Future<void> Function() syncNow;
+  final void Function()? onShown;
   Timer? timer;
   bool _quitting = false;
-  _WindowsShell(this.tracker, this.syncNow);
+  _WindowsShell(this.tracker, this.syncNow, this.onShown);
 
   Future<void> _open() async {
+    onShown?.call();
     await windowManager.show();
     await windowManager.focus();
   }
+
+  @override
+  void onWindowFocus() => onShown?.call();
 
   @override
   void onWindowClose() => windowManager.hide();

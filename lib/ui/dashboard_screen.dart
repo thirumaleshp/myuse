@@ -11,17 +11,49 @@ import 'widgets/device_status.dart';
 import 'widgets/total_card.dart';
 import 'widgets/week_chart.dart';
 
-class DashboardScreen extends StatelessWidget {
+/// Syncs, then reloads every dashboard range. [awaitRange]'s reload is
+/// awaited so pull-to-refresh keeps its spinner until the data lands. Shared
+/// by pull-to-refresh and the AppBar button (RefreshIndicator ignores mouse
+/// drags, so Windows needs the button).
+Future<void> _syncAndReload(
+  BuildContext context,
+  WidgetRef ref, {
+  DashRange? awaitRange,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final service = await ref.read(syncServiceProvider.future);
+    await service.syncNow();
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Sync failed — showing last data')),
+    );
+  }
+  ref.invalidate(dashboardDataProvider);
+  if (awaitRange == null) return;
+  try {
+    await ref.read(dashboardDataProvider(awaitRange).future);
+  } catch (_) {
+    // The error state is rendered by the provider's own consumers.
+  }
+}
+
+class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('MyUse'),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => _syncAndReload(context, ref),
+            ),
             IconButton(
               icon: const Icon(Icons.settings),
               tooltip: 'Settings',
@@ -52,29 +84,11 @@ class _RangeView extends ConsumerWidget {
   final DashRange range;
   const _RangeView({required this.range});
 
-  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final service = await ref.read(syncServiceProvider.future);
-      await service.syncNow();
-    } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Sync failed — showing last data')),
-      );
-    }
-    ref.invalidate(dashboardDataProvider(range));
-    try {
-      await ref.read(dashboardDataProvider(range).future);
-    } catch (_) {
-      // The error state is rendered by the provider's own consumers.
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(dashboardDataProvider(range));
     return RefreshIndicator(
-      onRefresh: () => _refresh(context, ref),
+      onRefresh: () => _syncAndReload(context, ref, awaitRange: range),
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) {
