@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -56,11 +57,17 @@ class LocalStore {
     return p.join(dir.path, 'myuse.db');
   }
 
-  static const _markDirty =
-      'INSERT INTO day_state(day, dirty) VALUES(?, 1) '
-      'ON CONFLICT(day) DO UPDATE SET dirty = 1';
+  /// Runs on Android (replaceDay, markDirty), where minSdk 24 ships SQLite
+  /// 3.9-3.22, so no UPSERT. Replacing the row is equivalent: day_state has
+  /// no other columns.
+  @visibleForTesting
+  static const markDirtySql =
+      'INSERT OR REPLACE INTO day_state(day, dirty) VALUES(?, 1)';
 
   /// Adds every delta's seconds (duplicates included) atomically.
+  ///
+  /// Windows-only (the tracker's flush), so the UPSERT below is safe: FFI
+  /// bundles a modern SQLite. Android's system SQLite may predate 3.24.
   Future<void> addDeltas(List<DayAppDelta> deltas) async {
     if (deltas.isEmpty) return;
     await _db.transaction((txn) async {
@@ -75,7 +82,7 @@ class LocalStore {
           'app_name = excluded.app_name',
           [k, d.appId, d.appName, d.seconds],
         );
-        batch.rawInsert(_markDirty, [k]);
+        batch.rawInsert(markDirtySql, [k]);
       }
       await batch.commit(noResult: true);
     });
@@ -93,7 +100,7 @@ class LocalStore {
           'seconds': a.seconds,
         });
       }
-      await txn.rawInsert(_markDirty, [k]);
+      await txn.rawInsert(markDirtySql, [k]);
     });
   }
 
@@ -126,7 +133,7 @@ class LocalStore {
 
   /// Flags [day] as needing sync again.
   Future<void> markDirty(DateTime day) async {
-    await _db.rawInsert(_markDirty, [dayKey(day)]);
+    await _db.rawInsert(markDirtySql, [dayKey(day)]);
   }
 
   Future<void> markSynced(DateTime day) async {

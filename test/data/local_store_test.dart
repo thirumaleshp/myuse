@@ -11,12 +11,8 @@ void main() {
   final day = DateTime(2026, 11, 17);
   late LocalStore store;
 
-  DayAppDelta d(String id, int s, {DateTime? at, String? name}) => DayAppDelta(
-    day: at ?? day,
-    appId: id,
-    appName: name ?? id,
-    seconds: s,
-  );
+  DayAppDelta d(String id, int s, {DateTime? at, String? name}) =>
+      DayAppDelta(day: at ?? day, appId: id, appName: name ?? id, seconds: s);
 
   setUp(() async {
     sqfliteFfiInit();
@@ -27,7 +23,9 @@ void main() {
     await store.addDeltas([d('chrome', 5)]);
     await store.addDeltas([d('chrome', 5)]);
     final t = await store.dayTotals(day);
-    expect(t, [const AppUsage(appId: 'chrome', appName: 'chrome', seconds: 10)]);
+    expect(t, [
+      const AppUsage(appId: 'chrome', appName: 'chrome', seconds: 10),
+    ]);
   });
 
   test('addDeltas with duplicate keys in one batch sums them', () async {
@@ -78,6 +76,15 @@ void main() {
     await store.addDeltas([d('chrome', 5)]);
     final other = await LocalStore.open(path: inMemoryDatabasePath);
     expect(await other.dayTotals(day), isEmpty);
+  });
+
+  test('Android-reachable dirty flag SQL avoids UPSERT (SQLite < 3.24)', () {
+    expect(LocalStore.markDirtySql, isNot(contains('ON CONFLICT')));
+  });
+
+  test('markDirty on a never-seen day flags it', () async {
+    await store.markDirty(day);
+    expect(await store.unsyncedDays(), [day]);
   });
 
   test('open without a path uses the app support directory', () async {
