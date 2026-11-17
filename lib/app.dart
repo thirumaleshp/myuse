@@ -11,18 +11,18 @@ import 'ui/sign_in_screen.dart';
 import 'ui/theme.dart';
 
 class MissingConfigApp extends StatelessWidget {
-  const MissingConfigApp({super.key});
+  final String message;
+  const MissingConfigApp({
+    super.key,
+    this.message = 'Missing Supabase config — run with --dart-define',
+  });
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     theme: lightTheme,
     darkTheme: darkTheme,
     themeMode: ThemeMode.system,
-    home: const Scaffold(
-      body: Center(
-        child: Text('Missing Supabase config — run with --dart-define'),
-      ),
-    ),
+    home: Scaffold(body: Center(child: Text(message))),
   );
 }
 

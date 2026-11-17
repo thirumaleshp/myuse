@@ -1,5 +1,8 @@
 #include "flutter_window.h"
 
+#include <windows.h>
+
+#include <cwchar>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,9 +30,16 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  // The window is intentionally not shown here: the Dart side shows it unless
-  // the app was started with --minimized (see windows_shell.dart).
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {});
+  // Visibility is decided natively so a Dart startup failure can never leave
+  // the app running invisibly: show on first frame unless autostart passed
+  // --minimized (then the tray icon opens it).
+  const bool start_minimized =
+      wcsstr(::GetCommandLineW(), L"--minimized") != nullptr;
+  flutter_controller_->engine()->SetNextFrameCallback([&, start_minimized]() {
+    if (!start_minimized) {
+      this->Show();
+    }
+  });
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the

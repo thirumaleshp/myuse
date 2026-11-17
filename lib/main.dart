@@ -18,7 +18,15 @@ const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await _start(args);
+  } catch (e) {
+    debugPrint("Startup failed: $e");
+    runApp(MissingConfigApp(message: "MyUse couldn't start: $e"));
+  }
+}
 
+Future<void> _start(List<String> args) async {
   if (_supabaseUrl.isEmpty || _supabaseAnonKey.isEmpty) {
     runApp(const MissingConfigApp());
     return;
