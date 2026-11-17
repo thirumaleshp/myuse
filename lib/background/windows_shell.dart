@@ -88,7 +88,8 @@ Future<void> initWindowsShell({
   shell.timer = Timer.periodic(const Duration(minutes: 5), (_) => syncNow());
 
   await windowManager.waitUntilReadyToShow(null, () async {
-    // The runner never shows the window itself; a hidden start just skips this.
+    // The runner shows the window on the first frame unless --minimized is set;
+    // this is a safety net for the visible case and skips the hidden start.
     if (!startHidden(args)) {
       await windowManager.show();
       await windowManager.focus();
