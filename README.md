@@ -8,7 +8,7 @@ MyUse is a personal screen-time tracker. It records how long you use each app on
 2. **Create a free Supabase project** at https://supabase.com (the free plan is enough).
 3. **Create the tables.** In your project open the SQL Editor, paste in the whole contents of `supabase/migrations/0001_init.sql`, and click Run.
 4. **Check sign-in.** Go to Authentication, then Providers, and make sure Email is enabled. For a quick personal setup you can also turn off "Confirm email" so new accounts work straight away.
-5. **Copy your keys.** Go to Project Settings, then API, and copy the **Project URL** and the **anon public** key. You will pass these to the app below.
+5. **Copy your keys.** Go to Project Settings, then API, and copy the **Project URL** and the **anon public** key (newer dashboards call it the **publishable** key). You will pass these to the app below.
 
 ## Run in development
 

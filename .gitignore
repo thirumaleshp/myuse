@@ -17,3 +17,6 @@ android/local.properties
 
 # Local Supabase config (secrets)
 env.json
+
+# Kotlin compiler caches
+android/.kotlin/
