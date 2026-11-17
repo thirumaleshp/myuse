@@ -23,7 +23,7 @@ const List<Color> widgetPresets = [
 ];
 
 const Color _textLight = Color(0xFFFFFFFF);
-const Color _textDark = Color(0xFF111111);
+const Color _textDark = Color(0xFF000000);
 
 /// Per-widget configuration, stored as JSON under `widget_config_<id>`.
 class WidgetConfig {
@@ -163,8 +163,10 @@ double contrastRatio(Color a, Color b) {
 /// [WidgetConfig.useSystemColors] is set and text mode is auto).
 ///
 /// Auto rule (Kotlin must match exactly): whichever of white (0xFFFFFFFF) or
-/// 0xFF111111 has the higher WCAG contrast against [WidgetConfig.bg]; ties go
-/// to white.
+/// black (0xFF000000) has the higher WCAG contrast against [WidgetConfig.bg];
+/// ties go to white. Black (not near-black) keeps the result at least 4.5:1 for
+/// every background; the two cross over at about 4.58:1. The explicit Dark
+/// mode is black too.
 Color? resolvedTextColor(WidgetConfig c) {
   switch (c.text) {
     case TextMode.light:

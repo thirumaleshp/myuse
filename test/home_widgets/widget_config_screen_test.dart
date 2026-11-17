@@ -163,7 +163,7 @@ void main() {
     );
     // Auto text on a light background is dark.
     final total = tester.widget<Text>(find.byKey(const Key('preview-total')));
-    expect(total.style!.color, const Color(0xFF111111));
+    expect(total.style!.color, const Color(0xFF000000));
     expect(total.data, '5h 02m');
   });
 }

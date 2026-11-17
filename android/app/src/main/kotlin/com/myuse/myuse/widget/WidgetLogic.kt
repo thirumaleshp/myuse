@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 private const val WHITE = 0xFFFFFFFF.toInt()
-private const val DARK = 0xFF111111.toInt()
+private const val DARK = 0xFF000000.toInt()
 
 /** Mirrors the app's formatDuration: "6h 02m" / "48m" / "<1m". */
 fun formatDuration(seconds: Int): String {
@@ -68,7 +68,10 @@ fun contrast(a: Int, b: Int): Double {
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
-/** "light" is white, "dark" is 0xFF111111, otherwise whichever contrasts more (tie: white). */
+/**
+ * "light" is white, "dark" is black, otherwise whichever contrasts more (tie: white). Black (not
+ * near-black) keeps auto at least 4.5:1 on every background (the two cross over at about 4.58:1).
+ */
 fun resolveTextColor(bgArgb: Int, mode: String): Int = when (mode) {
     "light" -> WHITE
     "dark" -> DARK

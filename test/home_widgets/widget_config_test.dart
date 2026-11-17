@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/home_widgets/widget_config.dart';
@@ -61,7 +63,7 @@ void main() {
 
   test('auto text is dark on light bg', () {
     final c = WidgetConfig.defaults.copyWith(bg: const Color(0xFFF5F5F5));
-    expect(resolvedTextColor(c), const Color(0xFF111111));
+    expect(resolvedTextColor(c), const Color(0xFF000000));
   });
 
   test('auto text is light on dark bg', () {
@@ -70,7 +72,7 @@ void main() {
 
   test('explicit light/dark text modes', () {
     expect(resolvedTextColor(WidgetConfig.defaults.copyWith(text: TextMode.dark)),
-        const Color(0xFF111111));
+        const Color(0xFF000000));
     expect(resolvedTextColor(WidgetConfig.defaults.copyWith(text: TextMode.light)),
         const Color(0xFFFFFFFF));
   });
@@ -125,10 +127,25 @@ void main() {
     expect(
         resolvedTextColor(
             WidgetConfig.defaults.copyWith(bg: const Color(0xFF808080))),
-        const Color(0xFF111111));
+        const Color(0xFF000000));
     expect(
         resolvedTextColor(
             WidgetConfig.defaults.copyWith(bg: const Color(0xFF707070))),
         const Color(0xFFFFFFFF));
+  });
+
+  test('auto text is at least 4.5:1 on every grey and random colours', () {
+    final backgrounds = <Color>[
+      for (var v = 0; v < 256; v++) Color(0xFF000000 | (v << 16) | (v << 8) | v),
+    ];
+    final random = math.Random(20261117);
+    for (var i = 0; i < 500; i++) {
+      backgrounds.add(Color(0xFF000000 | random.nextInt(0x1000000)));
+    }
+    for (final bg in backgrounds) {
+      final t = resolvedTextColor(WidgetConfig.defaults.copyWith(bg: bg))!;
+      expect(contrastRatio(t, bg), greaterThanOrEqualTo(4.5),
+          reason: 'bg ${bg.toARGB32().toRadixString(16)}');
+    }
   });
 }

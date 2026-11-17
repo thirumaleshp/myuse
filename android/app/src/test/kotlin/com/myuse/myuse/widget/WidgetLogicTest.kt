@@ -122,7 +122,7 @@ class WidgetLogicTest {
     @Test
     fun `auto text dark on light bg`() {
         val white = 0xFFFFFFFF.toInt()
-        val dark = 0xFF111111.toInt()
+        val dark = 0xFF000000.toInt()
         assertEquals(dark, resolveTextColor(0xFFF5F5F5.toInt(), "auto"))
         assertEquals(dark, resolveTextColor(0xFFFFF1D6.toInt(), "auto"))
         assertEquals(white, resolveTextColor(0xFF1E1E2E.toInt(), "auto"))
@@ -137,6 +137,18 @@ class WidgetLogicTest {
             val bg = (0xFF000000L or p.toLong()).toInt()
             val t = resolveTextColor(bg, "auto")
             assertTrue("preset ${Integer.toHexString(p)}", contrast(t, bg) >= 4.5)
+        }
+    }
+
+    @Test
+    fun `auto text contrast at least 4_5 on every grey and random colours`() {
+        val backgrounds = (0..255).map { v -> (0xFF000000L or (v.toLong() shl 16) or (v.toLong() shl 8) or v.toLong()).toInt() }
+            .toMutableList()
+        val random = java.util.Random(20261117L)
+        repeat(500) { backgrounds.add(0xFF000000.toInt() or random.nextInt(0x1000000)) }
+        for (bg in backgrounds) {
+            val t = resolveTextColor(bg, "auto")
+            assertTrue("bg ${Integer.toHexString(bg)}", contrast(t, bg) >= 4.5)
         }
     }
 }
