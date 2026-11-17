@@ -43,7 +43,7 @@ class DevicesWidget : GlanceAppWidget() {
             val config = parseConfig(prefs.stringOrNull(configKey(appWidgetId)))
             GlanceTheme {
                 val colors = resolveColors(config)
-                WidgetFrame(colors) { DevicesContent(snapshot, config, colors, appWidgetId) }
+                WidgetFrame(colors, appWidgetId) { DevicesContent(snapshot, config, colors) }
             }
         }
     }
@@ -64,11 +64,11 @@ class DevicesWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @Composable
-private fun DevicesContent(s: Snapshot?, config: WidgetConfig, colors: WidgetColors, appWidgetId: Int) {
+private fun DevicesContent(s: Snapshot?, config: WidgetConfig, colors: WidgetColors) {
     val empty = emptyStateMessage(s)
     if (s == null || empty != null) {
         val header = if (s == null || s.signedOut) "MyUse" else headerText(s.day, s.generatedAtMillis, LocalDate.now())
-        EmptyState(colors, header, empty ?: "", appWidgetId)
+        EmptyState(colors, header, empty ?: "")
         return
     }
     val header = headerText(s.day, s.generatedAtMillis, LocalDate.now())
@@ -77,7 +77,7 @@ private fun DevicesContent(s: Snapshot?, config: WidgetConfig, colors: WidgetCol
     val total = selectionTotal(s, probe, config.devices)
 
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        HeaderRow(colors, header, appWidgetId)
+        HeaderRow(colors, header)
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(text = formatDuration(total), style = textStyle(colors, 22.sp, bold = true), maxLines = 1)
             if (single) {

@@ -27,6 +27,7 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.Text
@@ -50,7 +51,7 @@ class DevicesPanelWidget : GlanceAppWidget() {
             val config = parseConfig(prefs.stringOrNull(configKey(appWidgetId)))
             GlanceTheme {
                 val colors = resolveColors(config)
-                WidgetFrame(colors) { PanelContent(snapshot, config, colors, appWidgetId) }
+                WidgetFrame(colors, appWidgetId) { PanelContent(snapshot, config, colors) }
             }
         }
     }
@@ -74,11 +75,11 @@ private val COLUMN_GAP = 12.dp
 private val GEAR_ROW = 20.dp
 
 @Composable
-private fun PanelContent(s: Snapshot?, config: WidgetConfig, colors: WidgetColors, appWidgetId: Int) {
+private fun PanelContent(s: Snapshot?, config: WidgetConfig, colors: WidgetColors) {
     val empty = emptyStateMessage(s)
     if (s == null || empty != null) {
         val header = if (s == null || s.signedOut) "MyUse" else headerText(s.day, s.generatedAtMillis, LocalDate.now())
-        EmptyState(colors, header, empty ?: "", appWidgetId)
+        EmptyState(colors, header, empty ?: "")
         return
     }
     val size = LocalSize.current
@@ -113,10 +114,8 @@ private fun PanelContent(s: Snapshot?, config: WidgetConfig, colors: WidgetColor
         }
         Spacer(GlanceModifier.width(COLUMN_GAP))
         Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(GlanceModifier.defaultWeight())
-                GearButton(colors, appWidgetId)
-            }
+            // Room for the frame's overlaid ⚙.
+            Spacer(GlanceModifier.height(GEAR_ROW))
             if (config.panel == "apps") {
                 AppsList(colors, topApps(s, config.devices, 3))
             } else {

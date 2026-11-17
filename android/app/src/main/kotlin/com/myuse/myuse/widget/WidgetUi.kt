@@ -32,6 +32,10 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -165,10 +169,11 @@ fun textStyle(colors: WidgetColors, size: TextUnit = 13.sp, bold: Boolean = fals
 /**
  * Rounded background in the chosen colour/opacity with a 1dp frosted border (text colour at 12%).
  * Both layers are white shape drawables tinted at runtime, so the corners work on every API level
- * (radius: system widget radius on 31+, 16dp before). Tapping anywhere opens the app.
+ * (radius: system widget radius on 31+, 16dp before). Tapping anywhere opens the app, except the
+ * ⚙ in the top-right corner, which is drawn over the content (see [GearButton]).
  */
 @Composable
-fun WidgetFrame(colors: WidgetColors, content: @Composable () -> Unit) {
+fun WidgetFrame(colors: WidgetColors, appWidgetId: Int, content: @Composable () -> Unit) {
     var root = GlanceModifier
         .fillMaxSize()
         .appWidgetBackground()
@@ -181,7 +186,7 @@ fun WidgetFrame(colors: WidgetColors, content: @Composable () -> Unit) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         root = root.cornerRadius(android.R.dimen.system_app_widget_background_radius)
     }
-    Box(modifier = root) {
+    Box(modifier = root, contentAlignment = Alignment.TopEnd) {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -194,23 +199,42 @@ fun WidgetFrame(colors: WidgetColors, content: @Composable () -> Unit) {
         ) {
             content()
         }
+        GearButton(colors, appWidgetId)
     }
 }
 
 val FRAME_PADDING: Dp = 12.dp
 
-/** The ⚙ tap target: opens WidgetConfigActivity for this widget. */
+/** Size of the ⚙ tap area in the frame's top-right corner (at least 40dp for touch). */
+val GEAR_TOUCH_SIZE: Dp = 40.dp
+
+/** Room a header row leaves on its right so its text doesn't run under the ⚙. */
+val GEAR_SPACE: Dp = 22.dp
+
+/**
+ * The ⚙: opens WidgetConfigActivity for this widget. The glyph stays small but its tap area is
+ * [GEAR_TOUCH_SIZE] square, overlaid on the frame's corner (partly over the padding) so it doesn't
+ * make the header row taller. Its centre lines up with the first text row.
+ */
 @Composable
 fun GearButton(colors: WidgetColors, appWidgetId: Int) {
     val context = LocalContext.current
     val intent = Intent(context, WidgetConfigActivity::class.java)
         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-    Text(
-        text = "⚙",
-        style = textStyle(colors, 15.sp),
-        modifier = GlanceModifier.padding(start = 6.dp).clickable(actionStartActivity(intent)),
-    )
+    Box(
+        modifier = GlanceModifier
+            .size(GEAR_TOUCH_SIZE)
+            .clickable(actionStartActivity(intent))
+            .semantics { contentDescription = "Widget settings" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = "⚙", style = textStyle(colors, 15.sp))
+    }
 }
+
+/** Keeps a header row's text clear of the overlaid ⚙. */
+@Composable
+fun GearSpace() = Spacer(GlanceModifier.width(GEAR_SPACE))
 
 /** One "📱 Name ..... 2h 42m" line. */
 @Composable
@@ -247,20 +271,20 @@ fun DeviceNotFoundHint(colors: WidgetColors) {
     Text(text = "device not found", style = textStyle(colors, 11.sp), maxLines = 1)
 }
 
-/** Header row: label/time on the left, ⚙ on the right. */
+/** Header row: label/time on the left, room for the frame's ⚙ on the right. */
 @Composable
-fun HeaderRow(colors: WidgetColors, text: String, appWidgetId: Int) {
+fun HeaderRow(colors: WidgetColors, text: String) {
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(text = text, style = textStyle(colors, 12.sp), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-        GearButton(colors, appWidgetId)
+        GearSpace()
     }
 }
 
-/** Centered empty-state message under a header row that keeps the ⚙ reachable. */
+/** Centered empty-state message under a header row (the frame keeps the ⚙ reachable). */
 @Composable
-fun EmptyState(colors: WidgetColors, header: String, message: String, appWidgetId: Int) {
+fun EmptyState(colors: WidgetColors, header: String, message: String) {
     Column(modifier = GlanceModifier.fillMaxSize()) {
-        HeaderRow(colors, header, appWidgetId)
+        HeaderRow(colors, header)
         Box(
             modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
             contentAlignment = Alignment.Center,
