@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:workmanager/workmanager.dart';
 
 import 'app.dart';
+import 'background/android_worker.dart';
+import 'background/windows_shell.dart';
 import 'data/local_store.dart';
 import 'platform/windows/foreground_probe.dart';
 import 'platform/windows/win_tracker.dart';
@@ -13,7 +16,7 @@ import 'ui/providers.dart';
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   if (_supabaseUrl.isEmpty || _supabaseAnonKey.isEmpty) {
@@ -36,13 +39,44 @@ Future<void> main() async {
   // ignore: deprecated_member_use
   await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
 
-  runApp(
-    ProviderScope(
-      overrides: [
-        localStoreProvider.overrideWithValue(store),
-        winTrackerProvider.overrideWithValue(tracker),
-      ],
-      child: const MyUseApp(),
-    ),
+  final container = ProviderContainer(
+    overrides: [
+      localStoreProvider.overrideWithValue(store),
+      winTrackerProvider.overrideWithValue(tracker),
+    ],
   );
+
+  if (Platform.isWindows && tracker != null) {
+    await initWindowsShell(
+      tracker: tracker,
+      syncNow: () => _syncCurrentSession(container),
+      args: args,
+    );
+  }
+  if (Platform.isAndroid) {
+    await Workmanager().initialize(androidWorkerDispatcher);
+    await Workmanager().registerPeriodicTask(
+      'myuse-sync',
+      'sync',
+      frequency: const Duration(minutes: 15),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+    );
+  }
+
+  runApp(
+    UncontrolledProviderScope(container: container, child: const MyUseApp()),
+  );
+}
+
+/// Syncs through the signed-in session's service, if there is one. Never
+/// throws, so timers and the quit path can call it directly.
+Future<void> _syncCurrentSession(ProviderContainer container) async {
+  try {
+    if (Supabase.instance.client.auth.currentSession == null) return;
+    final service = await container.read(syncServiceProvider.future);
+    await service.syncNow();
+  } catch (e) {
+    debugPrint('Background sync failed: $e');
+  }
 }
