@@ -20,7 +20,8 @@ class UsageAccumulator {
     final elapsed = now.difference(prev);
     if (elapsed <= Duration.zero || elapsed > maxGap) return;
     if (sample.idleMs >= idleLimitMs) return;
-    if (sample.appId == 'lockapp.exe') return;
+    // No foreground window (Winlogon desktop, UAC prompt) is not usage.
+    if (sample.noForeground || sample.appId == 'lockapp.exe') return;
 
     final appId = sample.appId ?? 'unknown';
     final appName = sample.appId == null ? 'Other' : (sample.appName ?? appId);
@@ -50,12 +51,14 @@ class UsageAccumulator {
     for (final kv in _acc.entries) {
       final seconds = (kv.value.ms / 1000).round();
       if (seconds <= 0) continue;
-      out.add(DayAppDelta(
-        day: kv.key.$1,
-        appId: kv.key.$2,
-        appName: kv.value.name,
-        seconds: seconds,
-      ));
+      out.add(
+        DayAppDelta(
+          day: kv.key.$1,
+          appId: kv.key.$2,
+          appName: kv.value.name,
+          seconds: seconds,
+        ),
+      );
     }
     _acc.clear();
     return out;

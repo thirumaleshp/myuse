@@ -5,16 +5,25 @@ import 'package:win32/win32.dart';
 
 class ForegroundSample {
   /// Lower-cased exe file name (e.g. `chrome.exe`); null if the process
-  /// couldn't be read.
+  /// couldn't be read (credited as "Other").
   final String? appId;
   final String? appName;
   final int idleMs;
+
+  /// True when there was no foreground window at all (locked desktop, UAC
+  /// prompt); such time is not credited to any app.
+  final bool noForeground;
 
   const ForegroundSample({
     required this.appId,
     required this.appName,
     required this.idleMs,
-  });
+  }) : noForeground = false;
+
+  const ForegroundSample.none({required this.idleMs})
+    : appId = null,
+      appName = null,
+      noForeground = true;
 }
 
 const _processQueryLimitedInformation = 0x1000;
@@ -24,7 +33,9 @@ final Map<String, String> _nameCache = {};
 
 ForegroundSample probeForeground() {
   final idleMs = _idleMs();
-  final path = _foregroundExePath();
+  final hwnd = GetForegroundWindow();
+  if (hwnd == 0) return ForegroundSample.none(idleMs: idleMs);
+  final path = _exePathOf(hwnd);
   if (path == null) {
     return ForegroundSample(appId: null, appName: null, idleMs: idleMs);
   }
@@ -49,9 +60,7 @@ int _idleMs() {
   }
 }
 
-String? _foregroundExePath() {
-  final hwnd = GetForegroundWindow();
-  if (hwnd == 0) return null;
+String? _exePathOf(int hwnd) {
   final pid = calloc<Uint32>();
   try {
     GetWindowThreadProcessId(hwnd, pid);

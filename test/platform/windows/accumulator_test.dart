@@ -52,6 +52,16 @@ void main() {
     expect(d.single.seconds, 5);
   });
 
+  test('no foreground window credits nothing', () {
+    final a = UsageAccumulator();
+    a.tick(t0, ForegroundSample.none(idleMs: 0));
+    a.tick(
+      t0.add(const Duration(seconds: 5)),
+      ForegroundSample.none(idleMs: 0),
+    );
+    expect(a.drain(), isEmpty);
+  });
+
   test('tick across midnight splits seconds', () {
     final a = UsageAccumulator();
     final before = DateTime(2026, 3, 10, 23, 59, 57);
