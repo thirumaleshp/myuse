@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/day.dart';
 import '../core/models.dart';
+import 'device_identity.dart';
 
 /// What [SyncService] needs from the cloud; lets tests fake the network.
 abstract class UsageUploader {
@@ -60,9 +61,14 @@ class SyncRepository implements UsageUploader {
       day: day,
       apps: apps,
     );
-    await _c
-        .from('app_usage')
-        .upsert(payload, onConflict: 'device_id,day,app_id');
+    try {
+      await _c
+          .from('app_usage')
+          .upsert(payload, onConflict: 'device_id,day,app_id');
+    } on PostgrestException catch (e) {
+      await DeviceIdentity.forgetIfStale(e);
+      rethrow;
+    }
   }
 
   @override
