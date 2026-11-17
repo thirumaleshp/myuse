@@ -91,9 +91,9 @@ MyUse has two home-screen widgets that show today's screen time without opening 
 
 **About the "frosted" look:** Android does not let apps blur your wallpaper, so a real frosted-glass effect is not possible. Lowering the opacity gives a soft frosted tint instead. This works only with preset and custom background colours, not **System**.
 
-**When it updates:** after each sync. That happens about every 15 minutes in the background, and also whenever you open the app. The header shows when it last updated, for example "Today · 14:05".
+**When it updates:** after each sync. That happens about every 15 minutes in the background, and also whenever you open or refresh the app. The header shows when it last updated, for example "Today · 14:05".
 
-**After midnight:** the header says "Yesterday" until the next sync brings in the new day's numbers.
+**After midnight:** the widgets redraw shortly after midnight (Android may delay this by a few minutes), and the header says "Yesterday" until the next sync brings in the new day's numbers.
 
 **Empty-state messages**
 
