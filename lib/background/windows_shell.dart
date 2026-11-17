@@ -85,12 +85,11 @@ Future<void> initWindowsShell({
     ),
   );
 
-  Timer.periodic(const Duration(minutes: 5), (_) => syncNow());
+  shell.timer = Timer.periodic(const Duration(minutes: 5), (_) => syncNow());
 
   await windowManager.waitUntilReadyToShow(null, () async {
-    if (startHidden(args)) {
-      await windowManager.hide();
-    } else {
+    // The runner never shows the window itself; a hidden start just skips this.
+    if (!startHidden(args)) {
       await windowManager.show();
       await windowManager.focus();
     }
@@ -100,6 +99,8 @@ Future<void> initWindowsShell({
 class _WindowsShell with TrayListener, WindowListener {
   final WinTracker tracker;
   final Future<void> Function() syncNow;
+  Timer? timer;
+  bool _quitting = false;
   _WindowsShell(this.tracker, this.syncNow);
 
   Future<void> _open() async {
@@ -121,6 +122,9 @@ class _WindowsShell with TrayListener, WindowListener {
     if (menuItem.key == 'open') {
       _open();
     } else if (menuItem.key == 'quit') {
+      if (_quitting) return;
+      _quitting = true;
+      timer?.cancel();
       quitSequence(
         stopTracker: tracker.stop,
         syncNow: syncNow,

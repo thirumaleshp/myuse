@@ -55,4 +55,14 @@ void main() {
       expect(log, ['stop', 'teardown']);
     });
   });
+
+  test('stopTracker throwing still runs sync and teardown', () async {
+    final log = <String>[];
+    await quitSequence(
+      stopTracker: () async => throw Exception('boom'),
+      syncNow: () async => log.add('sync'),
+      teardown: () async => log.add('teardown'),
+    );
+    expect(log, ['sync', 'teardown']);
+  });
 }

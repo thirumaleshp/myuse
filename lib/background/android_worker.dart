@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
-import '../core/day.dart';
 import '../data/local_store.dart';
 import '../data/sync_repository.dart';
 import '../data/sync_service.dart';
@@ -36,14 +35,7 @@ void androidWorkerDispatcher() {
         repo: SyncRepository(client),
         store: store,
         deviceId: deviceId,
-        refreshLocal: () async {
-          if (!await collector.hasPermission()) return;
-          final today = dayOf(DateTime.now());
-          final yesterday = DateTime(today.year, today.month, today.day - 1);
-          for (final day in [today, yesterday]) {
-            await store.replaceDay(day, await collector.collectDay(day));
-          }
-        },
+        refreshLocal: androidRefreshLocal(store, collector),
       );
       await service.syncNow();
     } catch (e) {

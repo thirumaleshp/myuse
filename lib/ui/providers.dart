@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../core/day.dart';
 import '../data/device_identity.dart';
 import '../data/local_store.dart';
 import '../data/sync_repository.dart';
@@ -48,14 +47,7 @@ final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
   Future<void> Function()? refreshLocal;
   if (Platform.isAndroid) {
     final collector = ref.watch(androidCollectorProvider);
-    refreshLocal = () async {
-      if (!await collector.hasPermission()) return;
-      final today = dayOf(DateTime.now());
-      final yesterday = DateTime(today.year, today.month, today.day - 1);
-      for (final day in [today, yesterday]) {
-        await store.replaceDay(day, await collector.collectDay(day));
-      }
-    };
+    refreshLocal = androidRefreshLocal(store, collector);
   }
   return SyncService(
     repo: ref.watch(syncRepositoryProvider),

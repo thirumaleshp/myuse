@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/day.dart';
 import '../../core/models.dart';
+import '../../data/local_store.dart';
 import 'usage_events.dart';
 
 class AndroidCollector {
@@ -67,3 +68,18 @@ class AndroidCollector {
     return result;
   }
 }
+
+/// The Android `refreshLocal` for SyncService: re-collects today and yesterday
+/// into [store] when usage access is granted. Shared by the app and the
+/// background worker.
+Future<void> Function() androidRefreshLocal(
+  LocalStore store,
+  AndroidCollector collector,
+) => () async {
+  if (!await collector.hasPermission()) return;
+  final today = dayOf(DateTime.now());
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  for (final day in [today, yesterday]) {
+    await store.replaceDay(day, await collector.collectDay(day));
+  }
+};
