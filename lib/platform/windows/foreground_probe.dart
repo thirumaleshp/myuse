@@ -28,7 +28,7 @@ ForegroundSample probeForeground() {
   if (path == null) {
     return ForegroundSample(appId: null, appName: null, idleMs: idleMs);
   }
-  final base = path.split(RegExp(r'[\/]')).last;
+  final base = exeBaseName(path);
   final appId = base.toLowerCase();
   final appName = _nameCache.putIfAbsent(
     path,
@@ -114,3 +114,6 @@ String? _fileDescription(String path) {
     if (data != null) calloc.free(data);
   }
 }
+
+/// File name of [path], splitting on both `\` and `/`.
+String exeBaseName(String path) => path.split(RegExp(r'[\\/]')).last;

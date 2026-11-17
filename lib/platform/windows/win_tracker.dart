@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../core/models.dart';
 import 'accumulator.dart';
 import 'foreground_probe.dart';
@@ -11,13 +13,20 @@ class WinTracker {
 
   final ForegroundSample Function() probe;
   final Future<void> Function(List<DayAppDelta>) flush;
+  final DateTime Function() now;
   final UsageAccumulator _acc = UsageAccumulator();
 
   Timer? _tickTimer;
   Timer? _flushTimer;
   Future<void> _flushing = Future.value();
+  List<DayAppDelta> _pending = [];
 
-  WinTracker({required this.probe, required this.flush});
+  /// [now] is injectable for tests.
+  WinTracker({
+    required this.probe,
+    required this.flush,
+    this.now = DateTime.now,
+  });
 
   void start() {
     if (_tickTimer != null) return;
@@ -38,21 +47,25 @@ class WinTracker {
 
   void _tick() {
     try {
-      _acc.tick(DateTime.now(), probe());
-    } catch (_) {
+      _acc.tick(now(), probe());
+    } catch (e) {
       // A failed probe must not kill the timer; the gap is simply not counted.
+      debugPrint('WinTracker probe failed: $e');
     }
   }
 
   /// Serialized so overlapping flushes cannot reorder.
   Future<void> _flushNow() {
     return _flushing = _flushing.then((_) async {
-      final deltas = _acc.drain();
+      final deltas = [..._pending, ..._acc.drain()];
+      _pending = [];
       if (deltas.isEmpty) return;
       try {
         await flush(deltas);
-      } catch (_) {
-        // Flush failure loses this batch; tracking continues.
+      } catch (e) {
+        // Keep the batch and retry it with the next flush.
+        _pending = deltas;
+        debugPrint('WinTracker flush failed, will retry: $e');
       }
     });
   }
