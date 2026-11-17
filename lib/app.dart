@@ -1,0 +1,124 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'ui/dashboard_screen.dart';
+import 'ui/permission_screen.dart';
+import 'ui/providers.dart';
+import 'ui/sign_in_screen.dart';
+
+class MissingConfigApp extends StatelessWidget {
+  const MissingConfigApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: Text('Missing Supabase config — run with --dart-define'),
+      ),
+    ),
+  );
+}
+
+class MyUseApp extends StatelessWidget {
+  const MyUseApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Supabase.instance.client.auth;
+    return MaterialApp(
+      title: 'MyUse',
+      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      home: StreamBuilder<AuthState>(
+        stream: auth.onAuthStateChange,
+        builder: (context, _) {
+          if (auth.currentSession == null) {
+            return SignInScreen(
+              onSignIn: (e, p) =>
+                  auth.signInWithPassword(email: e, password: p),
+              onSignUp: (e, p) => auth.signUp(email: e, password: p),
+            );
+          }
+          return const _SignedInGate();
+        },
+      ),
+    );
+  }
+}
+
+/// Shown only while signed in: registers the device, syncs, and (on Android)
+/// gates the dashboard behind usage-access permission.
+class _SignedInGate extends ConsumerStatefulWidget {
+  const _SignedInGate();
+
+  @override
+  ConsumerState<_SignedInGate> createState() => _SignedInGateState();
+}
+
+class _SignedInGateState extends ConsumerState<_SignedInGate>
+    with WidgetsBindingObserver {
+  bool? _hasPermission; // null while checking; always true off Android.
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && Platform.isAndroid) _sync();
+  }
+
+  Future<void> _checkPermission() async {
+    var granted = true;
+    if (Platform.isAndroid) {
+      try {
+        granted = await ref.read(androidCollectorProvider).hasPermission();
+      } catch (e) {
+        debugPrint('Permission check failed: $e');
+        granted = false;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _hasPermission = granted);
+    if (granted) _sync();
+  }
+
+  /// Never throws: every failure is logged, so callers can fire-and-forget.
+  Future<void> _sync() async {
+    try {
+      final service = await ref.read(syncServiceProvider.future);
+      await service.syncNow();
+    } catch (e) {
+      debugPrint('Sync failed: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final granted = _hasPermission;
+    if (granted == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (!granted) {
+      return PermissionScreen(
+        collector: ref.read(androidCollectorProvider),
+        onGranted: () {
+          setState(() => _hasPermission = true);
+          _sync();
+        },
+      );
+    }
+    return const DashboardScreen();
+  }
+}
