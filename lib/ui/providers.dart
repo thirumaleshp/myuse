@@ -9,12 +9,17 @@ import '../data/local_store.dart';
 import '../data/sync_repository.dart';
 import '../data/sync_service.dart';
 import '../platform/android/android_channel.dart';
+import '../platform/windows/win_tracker.dart';
 
 /// The store is opened asynchronously in main(), so this provider is
 /// overridden there via ProviderScope rather than being a FutureProvider.
 final localStoreProvider = Provider<LocalStore>(
   (ref) => throw UnimplementedError('localStoreProvider must be overridden'),
 );
+
+/// The Windows tracker (null elsewhere); overridden from main() so Task 9 can
+/// stop it on quit.
+final winTrackerProvider = Provider<WinTracker?>((ref) => null);
 
 final androidCollectorProvider = Provider<AndroidCollector>(
   (ref) => AndroidCollector(),
@@ -24,8 +29,9 @@ final syncRepositoryProvider = Provider<SyncRepository>(
   (ref) => SyncRepository(Supabase.instance.client),
 );
 
-/// autoDispose: only watched while signed in, so a sign-out (or a different
-/// user) re-registers/re-reads the device id on the next sign-in.
+/// autoDispose: the signed-in gate listens for its whole lifetime, so this
+/// lives exactly as long as the gate; after a sign-out it is disposed and the
+/// next sign-in re-resolves the device id.
 final deviceIdProvider = FutureProvider.autoDispose<String>((ref) {
   return DeviceIdentity.ensure(
     ref.watch(syncRepositoryProvider),

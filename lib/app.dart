@@ -8,13 +8,17 @@ import 'ui/dashboard_screen.dart';
 import 'ui/permission_screen.dart';
 import 'ui/providers.dart';
 import 'ui/sign_in_screen.dart';
+import 'ui/theme.dart';
 
 class MissingConfigApp extends StatelessWidget {
   const MissingConfigApp({super.key});
 
   @override
-  Widget build(BuildContext context) => const MaterialApp(
-    home: Scaffold(
+  Widget build(BuildContext context) => MaterialApp(
+    theme: lightTheme,
+    darkTheme: darkTheme,
+    themeMode: ThemeMode.system,
+    home: const Scaffold(
       body: Center(
         child: Text('Missing Supabase config — run with --dart-define'),
       ),
@@ -30,15 +34,38 @@ class MyUseApp extends StatelessWidget {
     final auth = Supabase.instance.client.auth;
     return MaterialApp(
       title: 'MyUse',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: ThemeMode.system,
       home: StreamBuilder<AuthState>(
         stream: auth.onAuthStateChange,
         builder: (context, _) {
           if (auth.currentSession == null) {
+            // Maps AuthException to its message; SignInScreen shows
+            // whatever text is thrown.
+            Future<void> guard(Future<void> Function() f) async {
+              try {
+                await f();
+              } on AuthException catch (e) {
+                throw e.message;
+              }
+            }
+
             return SignInScreen(
               onSignIn: (e, p) =>
-                  auth.signInWithPassword(email: e, password: p),
-              onSignUp: (e, p) => auth.signUp(email: e, password: p),
+                  guard(() => auth.signInWithPassword(email: e, password: p)),
+              onSignUp: (e, p) => guard(() async {
+                final res = await auth.signUp(email: e, password: p);
+                if (res.session == null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Check your email to confirm your account, then sign in.',
+                      ),
+                    ),
+                  );
+                }
+              }),
             );
           }
           return const _SignedInGate();
@@ -106,6 +133,11 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
 
   @override
   Widget build(BuildContext context) {
+    // Held for the gate's lifetime so the autoDispose provider is neither
+    // disposed mid-load nor rebuilt on each resume.
+    ref.listen(syncServiceProvider, (_, next) {
+      if (next.hasError) debugPrint('Device setup failed: ${next.error}');
+    });
     final granted = _hasPermission;
     if (granted == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));

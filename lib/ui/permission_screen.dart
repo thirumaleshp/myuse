@@ -56,7 +56,12 @@ class _PermissionScreenState extends State<PermissionScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'MyUse only reads app names and how long each is used.',
+                'MyUse needs Usage access, a special Android permission you turn on in Settings.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'It only reads app names and how long each is used.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),

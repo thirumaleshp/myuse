@@ -21,19 +21,27 @@ Future<void> main() async {
     return;
   }
 
+  // Store and tracker come up before Supabase so a Supabase failure can't
+  // stop local tracking.
+  final store = await LocalStore.open();
+  WinTracker? tracker;
+  if (Platform.isWindows) {
+    // Tracking is independent of auth: signing out stops syncing only.
+    tracker = WinTracker(probe: probeForeground, flush: store.addDeltas)
+      ..start();
+  }
+
+  // anonKey is deprecated in favour of publishableKey, but we pass the legacy
+  // anon key from SUPABASE_ANON_KEY, which is what the project provides.
   // ignore: deprecated_member_use
   await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
 
-  final store = await LocalStore.open();
-  if (Platform.isWindows) {
-    // Tracking is independent of auth: signing out stops syncing only.
-    // Its timers keep it alive for the process lifetime.
-    WinTracker(probe: probeForeground, flush: store.addDeltas).start();
-  }
-
   runApp(
     ProviderScope(
-      overrides: [localStoreProvider.overrideWithValue(store)],
+      overrides: [
+        localStoreProvider.overrideWithValue(store),
+        winTrackerProvider.overrideWithValue(tracker),
+      ],
       child: const MyUseApp(),
     ),
   );

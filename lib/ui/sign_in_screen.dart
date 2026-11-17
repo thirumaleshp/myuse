@@ -44,17 +44,10 @@ class _SignInScreenState extends State<SignInScreen> {
       await action(_email.text.trim(), _password.text);
     } catch (e) {
       if (mounted) {
-        // AuthException and friends expose a human-readable `message`.
-        final dynamic d = e;
-        String msg;
-        try {
-          msg = d.message.toString();
-        } catch (_) {
-          msg = e.toString();
-        }
+        // Callers map their exceptions to user-facing text (see app.dart).
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(msg)));
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
