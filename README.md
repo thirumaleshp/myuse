@@ -77,7 +77,7 @@ MyUse has two home-screen widgets that show today's screen time without opening 
 1. Long-press an empty spot on your home screen and open **Widgets**.
 2. Find **MyUse** in the list.
 3. Pick **MyUse** (2×2, one small square) or **MyUse + graph/apps** (2×4, a wide one).
-4. Drag it onto the home screen. The settings screen opens straight away; choose your options and tap **Save**. Backing out on first placement saves nothing.
+4. Drag it onto the home screen. The settings screen opens straight away; choose your options and tap **Save**. Backing out on first placement means the widget is not added.
 
 **Change settings later:** tap the ⚙ on the widget, or long-press the widget and choose **Edit**.
 
@@ -85,11 +85,11 @@ MyUse has two home-screen widgets that show today's screen time without opening 
 
 - **Device:** all devices, or just one of them.
 - **Panel** (2×4 widget only): a 7-day **Graph** or your **Top apps**.
-- **Background:** a preset colour, **System** (follows your phone's colours), or **Custom** to mix your own.
+- **Background:** a preset colour, **System** (follows your phone's colours), or **Custom colour** to mix your own.
 - **Text:** **Auto** picks light or dark text so it stays readable on your background, or force **Light** or **Dark**.
-- **Transparency:** an opacity slider from see-through to solid.
+- **Transparency:** an opacity slider from see-through to solid. It applies only to preset and custom background colours; the **System** background is always solid.
 
-**About the "frosted" look:** Android does not let apps blur your wallpaper, so a real frosted-glass effect is not possible. Lowering the opacity gives a soft frosted tint instead.
+**About the "frosted" look:** Android does not let apps blur your wallpaper, so a real frosted-glass effect is not possible. Lowering the opacity gives a soft frosted tint instead. This works only with preset and custom background colours, not **System**.
 
 **When it updates:** after each sync. That happens about every 15 minutes in the background, and also whenever you open the app. The header shows when it last updated, for example "Today · 14:05".
 
@@ -100,6 +100,7 @@ MyUse has two home-screen widgets that show today's screen time without opening 
 - "Open MyUse once to set up": the app has not synced yet. Open MyUse once.
 - "Open MyUse to sign in": you are signed out. Open MyUse and sign in.
 - "No usage yet today": nothing has been recorded today. This is normal early in the day.
+- "device not found": the device this widget was set to is no longer in your data. Tap the ⚙ and pick another device.
 
 ## Verify it works
 
