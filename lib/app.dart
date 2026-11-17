@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
+import 'home_widgets/widget_providers.dart';
 import 'home_widgets/widget_publisher.dart';
 import 'ui/dashboard_data.dart';
 import 'ui/dashboard_screen.dart';
@@ -188,29 +189,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
       debugPrint('Sync failed: $e');
     }
     // Also after a failed sync: publish falls back to local totals offline.
-    await _publishWidgets();
-  }
-
-  /// Never throws; Android only.
-  Future<void> _publishWidgets() async {
-    if (!Platform.isAndroid) return;
-    try {
-      String? deviceId;
-      try {
-        deviceId = await ref.read(deviceIdProvider.future);
-      } catch (_) {
-        deviceId = null;
-      }
-      if (!mounted) return;
-      await publishSnapshot(
-        bridge: HomeWidgetBridge(),
-        source: ref.read(dashboardSourceProvider),
-        store: ref.read(localStoreProvider),
-        deviceId: deviceId,
-      );
-    } catch (e) {
-      debugPrint('Widget publish failed: $e');
-    }
+    if (mounted) await publishWidgetsFromRef(ref);
   }
 
   @override

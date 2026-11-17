@@ -5,6 +5,8 @@ import 'package:myuse/core/day.dart';
 import 'package:myuse/core/models.dart';
 import 'package:myuse/data/local_store.dart';
 import 'package:myuse/data/sync_service.dart';
+import 'package:myuse/home_widgets/widget_bridge.dart';
+import 'package:myuse/home_widgets/widget_providers.dart';
 import 'package:myuse/ui/dashboard_data.dart';
 import 'package:myuse/ui/dashboard_screen.dart';
 import 'package:myuse/ui/providers.dart';
@@ -70,6 +72,7 @@ Widget _app(DashboardSource source) => ProviderScope(
 void main() {
   _localTests();
   _refreshButtonTest();
+  _publishTests();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('formatDuration', () {
@@ -222,5 +225,103 @@ void _refreshButtonTest() {
     expect(find.text('1h 30m'), findsNothing);
     expect(source.fetches, greaterThan(1));
     expect(find.text('code.exe'), findsOneWidget);
+  });
+}
+
+class _FakeBridge implements WidgetBridge {
+  final data = <String, String>{};
+  final writes = <String>[];
+  int updates = 0;
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    writes.add(key);
+    data[key] = value;
+  }
+
+  @override
+  Future<void> remove(String key) async => data.remove(key);
+
+  @override
+  Future<void> updateAll() async => updates++;
+}
+
+class _FailingSync implements SyncService {
+  int calls = 0;
+
+  @override
+  Future<void> syncNow() async {
+    calls++;
+    throw Exception('offline');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+void _publishTests() {
+  Future<_FakeBridge> pumpWithBridge(
+    WidgetTester tester,
+    SyncService sync, {
+    bool android = true,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    sqfliteFfiInit();
+    late LocalStore store;
+    await tester.runAsync(() async {
+      store = await LocalStore.open(path: inMemoryDatabasePath);
+    });
+    final bridge = _FakeBridge();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardSourceProvider.overrideWithValue(
+            FakeSource(_devices, _rows),
+          ),
+          syncServiceProvider.overrideWith((ref) async => sync),
+          deviceIdProvider.overrideWith((ref) => 'pc'),
+          localStoreProvider.overrideWithValue(store),
+          widgetBridgeProvider.overrideWithValue(bridge),
+          isAndroidProvider.overrideWithValue(android),
+        ],
+        child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return bridge;
+  }
+
+  testWidgets('refresh button publishes the widget snapshot', (tester) async {
+    final bridge = await pumpWithBridge(tester, CountingSync());
+    expect(bridge.writes, isEmpty);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(bridge.writes, ['widget_snapshot']);
+    expect(bridge.updates, 1);
+  });
+
+  testWidgets('pull-to-refresh publishes even when sync fails', (tester) async {
+    final sync = _FailingSync();
+    final bridge = await pumpWithBridge(tester, sync);
+
+    await tester.fling(find.text('1h 30m'), const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+    expect(sync.calls, 1);
+    expect(bridge.writes, ['widget_snapshot']);
+    expect(bridge.updates, 1);
+  });
+
+  testWidgets('refresh does not publish off Android', (tester) async {
+    final sync = CountingSync();
+    final bridge = await pumpWithBridge(tester, sync, android: false);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(sync.calls, 1);
+    expect(bridge.writes, isEmpty);
   });
 }

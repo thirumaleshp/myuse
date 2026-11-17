@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../home_widgets/widget_providers.dart';
 import 'dashboard_data.dart';
 import 'device_detail_screen.dart';
 import 'providers.dart';
@@ -14,7 +17,8 @@ import 'widgets/week_chart.dart';
 /// Syncs, then reloads every dashboard range. [awaitRange]'s reload is
 /// awaited so pull-to-refresh keeps its spinner until the data lands. Shared
 /// by pull-to-refresh and the AppBar button (RefreshIndicator ignores mouse
-/// drags, so Windows needs the button).
+/// drags, so Windows needs the button). Also republishes the home-screen
+/// widget snapshot, after a failed sync too (it falls back to local totals).
 Future<void> _syncAndReload(
   BuildContext context,
   WidgetRef ref, {
@@ -29,6 +33,9 @@ Future<void> _syncAndReload(
       const SnackBar(content: Text('Sync failed — showing last data')),
     );
   }
+  // Not awaited: the widgets' own fetch shouldn't hold the spinner. Never
+  // throws.
+  unawaited(publishWidgetsFromRef(ref));
   ref.invalidate(dashboardDataProvider);
   if (awaitRange == null) return;
   try {
