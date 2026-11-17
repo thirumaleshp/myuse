@@ -219,8 +219,13 @@ class _WidgetConfigScreenState extends State<WidgetConfigScreen> {
                 value: config.opacity,
                 divisions: 20,
                 label: 'Opacity ${(config.opacity * 100).round()}%',
-                onChanged: (v) =>
-                    _update((c) => c.copyWith(opacity: (v * 20).round() / 20)),
+                // The System background is always solid; the stored
+                // opacity is kept for when a colour is picked again.
+                onChanged: config.useSystemColors
+                    ? null
+                    : (v) => _update(
+                        (c) => c.copyWith(opacity: (v * 20).round() / 20),
+                      ),
               ),
             ),
             SizedBox(
@@ -229,6 +234,13 @@ class _WidgetConfigScreenState extends State<WidgetConfigScreen> {
             ),
           ],
         ),
+        if (config.useSystemColors)
+          Text(
+            'System background is always solid',
+            style: t.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('save'),

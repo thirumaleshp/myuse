@@ -25,7 +25,11 @@ class WidgetPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bg = config.useSystemColors ? scheme.surface : config.bg;
+    // The real widget draws the System background solid, whatever opacity
+    // is stored.
+    final bg = config.useSystemColors
+        ? scheme.surface.withValues(alpha: 1)
+        : config.bg.withValues(alpha: config.opacity);
     final fg = resolvedTextColor(config) ?? scheme.onSurface;
     final data = _PreviewData.from(snapshot, config.devices);
 
@@ -86,9 +90,7 @@ class WidgetPreview extends StatelessWidget {
           child: Container(
             key: const Key('widget-preview-bg'),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: bg.withValues(alpha: config.opacity),
-            ),
+            decoration: BoxDecoration(color: bg),
             child: _wide
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,

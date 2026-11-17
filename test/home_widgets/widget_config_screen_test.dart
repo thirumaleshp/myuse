@@ -166,4 +166,41 @@ void main() {
     expect(total.style!.color, const Color(0xFF000000));
     expect(total.data, '5h 02m');
   });
+
+  testWidgets('system background disables transparency and is opaque', (
+    tester,
+  ) async {
+    await pump(tester);
+    opacitySlider(tester).onChanged!(0.4);
+    await tester.pumpAndSettle();
+    expect(find.text('System background is always solid'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('swatch-system')));
+    await tester.pumpAndSettle();
+    expect(opacitySlider(tester).onChanged, isNull);
+    expect(find.text('System background is always solid'), findsOneWidget);
+    expect(previewBg(tester).color!.a, 1.0);
+
+    // The stored opacity survives and comes back with a custom colour.
+    await tester.tap(find.byKey(const Key('swatch-0')));
+    await tester.pumpAndSettle();
+    expect(opacitySlider(tester).onChanged, isNotNull);
+    expect(find.text('System background is always solid'), findsNothing);
+    expect(previewBg(tester).color!.a, closeTo(0.4, 0.001));
+  });
+
+  testWidgets('system background keeps the stored opacity on save', (
+    tester,
+  ) async {
+    await pump(tester);
+    opacitySlider(tester).onChanged!(0.4);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('swatch-system')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    final saved = jsonDecode(bridge.data['widget_config_7']!) as Map;
+    expect(saved['bg'], 'system');
+    expect(saved['opacity'], 0.4);
+  });
 }
