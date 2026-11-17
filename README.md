@@ -68,12 +68,52 @@ Or copy the APK to the phone and open it there (you may need to allow installs f
 - **Android:** MyUse asks for **Usage access**. Tap through to the system screen, find MyUse, and allow it. Without this it cannot see which apps you use.
 - **Windows:** MyUse lives in the system tray (near the clock). Closing the window hides it rather than quitting; use the tray menu's Quit to exit. It starts at login automatically, and you can turn that off in Settings inside the app.
 
+## Home-screen widgets (Android)
+
+MyUse has two home-screen widgets that show today's screen time without opening the app.
+
+**Add one**
+
+1. Long-press an empty spot on your home screen and open **Widgets**.
+2. Find **MyUse** in the list.
+3. Pick **MyUse** (2×2, one small square) or **MyUse + graph/apps** (2×4, a wide one).
+4. Drag it onto the home screen. The settings screen opens straight away; choose your options and tap **Save**. Backing out on first placement saves nothing.
+
+**Change settings later:** tap the ⚙ on the widget, or long-press the widget and choose **Edit**.
+
+**Options**
+
+- **Device:** all devices, or just one of them.
+- **Panel** (2×4 widget only): a 7-day **Graph** or your **Top apps**.
+- **Background:** a preset colour, **System** (follows your phone's colours), or **Custom** to mix your own.
+- **Text:** **Auto** picks light or dark text so it stays readable on your background, or force **Light** or **Dark**.
+- **Transparency:** an opacity slider from see-through to solid.
+
+**About the "frosted" look:** Android does not let apps blur your wallpaper, so a real frosted-glass effect is not possible. Lowering the opacity gives a soft frosted tint instead.
+
+**When it updates:** after each sync. That happens about every 15 minutes in the background, and also whenever you open the app. The header shows when it last updated, for example "Today · 14:05".
+
+**After midnight:** the header says "Yesterday" until the next sync brings in the new day's numbers.
+
+**Empty-state messages**
+
+- "Open MyUse once to set up": the app has not synced yet. Open MyUse once.
+- "Open MyUse to sign in": you are signed out. Open MyUse and sign in.
+- "No usage yet today": nothing has been recorded today. This is normal early in the day.
+
 ## Verify it works
 
 1. Install the APK with `adb install`, sign in to the same account on both devices, grant Usage access, and use each device for a while.
 2. Both devices show up on each dashboard.
 3. The Android total is within about 5% of Digital Wellbeing for today.
 4. Locking the PC for 10 minutes adds no time.
+5. Widgets: place both widgets and confirm the settings screen opens each time.
+6. Widgets: try each option (device, panel, background, text, transparency) and confirm the widget changes.
+7. Widgets: check transparency on a busy wallpaper.
+8. Widgets: close the app, wait for a background sync (about 15 minutes), and confirm the widget updates.
+9. Widgets: after midnight, confirm the header says "Yesterday" until the next sync.
+10. Widgets: reconfigure an existing widget with the ⚙ or long-press, then Edit, and confirm the change sticks.
+11. Widgets: place two 2×4 widgets and check that both update (`adb logcat` shows no TransactionTooLargeException).
 
 ## Privacy
 
