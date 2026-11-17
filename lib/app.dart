@@ -96,6 +96,9 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Auto refresh is ours to run (session_refresh.dart). main() starts it,
+    // but on Android a pause while signed out may have stopped it.
+    _auth.startAutoRefresh();
     _checkPermission();
   }
 
@@ -105,19 +108,30 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     super.dispose();
   }
 
+  GoTrueClient get _auth => Supabase.instance.client.auth;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && Platform.isAndroid) _onResume();
+    if (!Platform.isAndroid) return;
+    if (state == AppLifecycleState.resumed) {
+      _onResume();
+    } else if (state == AppLifecycleState.paused) {
+      _auth.stopAutoRefresh();
+    }
   }
 
-  Future<void> _onResume() async {
-    // The worker may have rotated the refresh token; adopt it before syncing.
-    await adoptPersistedSession(_supabaseUrl);
-    if (!mounted) return;
-    // Show other devices' latest data even if this device's sync fails.
-    ref.invalidate(dashboardDataProvider);
-    await _sync();
-  }
+  /// The worker may have rotated the refresh token, so adopt the persisted
+  /// session before refreshing can start, and only then sync.
+  Future<void> _onResume() => resumeInOrder(
+    adopt: () => adoptPersistedSession(_supabaseUrl),
+    startAutoRefresh: _auth.startAutoRefresh,
+    sync: () async {
+      if (!mounted) return;
+      // Show other devices' latest data even if this device's sync fails.
+      ref.invalidate(dashboardDataProvider);
+      await _sync();
+    },
+  );
 
   Future<void> _checkPermission() async {
     var granted = true;

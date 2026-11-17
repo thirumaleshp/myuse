@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../data/local_store.dart';
+import '../data/session_refresh.dart';
 import '../data/sync_repository.dart';
 import '../data/sync_service.dart';
 import '../platform/android/android_channel.dart';
@@ -19,8 +20,17 @@ void androidWorkerDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     if (_supabaseUrl.isEmpty || _supabaseAnonKey.isEmpty) return true;
     try {
-      // ignore: deprecated_member_use
-      await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
+      await Supabase.initialize(
+        url: _supabaseUrl,
+        // ignore: deprecated_member_use
+        anonKey: _supabaseAnonKey,
+        authOptions: myuseAuthOptions(_supabaseUrl),
+      );
+      // No auto refresh in this short task. An expired session is restored
+      // here and refreshed on demand by the first request (the client's
+      // access-token lookup goes through auth.getSession(), which refreshes an
+      // expired session).
+      await adoptPersistedSession(_supabaseUrl, atStartup: true);
       final client = Supabase.instance.client;
       if (client.auth.currentSession == null) return true;
 

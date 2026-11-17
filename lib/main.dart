@@ -10,6 +10,7 @@ import 'app.dart';
 import 'background/android_worker.dart';
 import 'background/windows_shell.dart';
 import 'data/local_store.dart';
+import 'data/session_refresh.dart';
 import 'platform/windows/foreground_probe.dart';
 import 'platform/windows/win_tracker.dart';
 import 'ui/dashboard_data.dart';
@@ -49,6 +50,7 @@ Future<void> _showWindowAfterFailure() async {
 Future<void> _start(List<String> args) async {
   if (_supabaseUrl.isEmpty || _supabaseAnonKey.isEmpty) {
     runApp(const MissingConfigApp());
+    await _showWindowAfterFailure();
     return;
   }
 
@@ -64,8 +66,19 @@ Future<void> _start(List<String> args) async {
 
   // anonKey is deprecated in favour of publishableKey, but we pass the legacy
   // anon key from SUPABASE_ANON_KEY, which is what the project provides.
-  // ignore: deprecated_member_use
-  await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
+  await Supabase.initialize(
+    url: _supabaseUrl,
+    // ignore: deprecated_member_use
+    anonKey: _supabaseAnonKey,
+    authOptions: myuseAuthOptions(_supabaseUrl),
+  );
+  // Token refresh is ours to start (see session_refresh.dart): adopt the
+  // persisted session first (on Android the worker may have rotated it; on
+  // every platform this restores an expired one), then start refreshing. On
+  // Windows it then simply keeps running while the app lives in the tray;
+  // on Android the signed-in gate stops it on pause and restarts it on resume.
+  await adoptPersistedSession(_supabaseUrl, atStartup: true);
+  Supabase.instance.client.auth.startAutoRefresh();
 
   final container = ProviderContainer(
     overrides: [
