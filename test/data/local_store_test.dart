@@ -1,6 +1,10 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/core/models.dart';
 import 'package:myuse/data/local_store.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -74,5 +78,24 @@ void main() {
     await store.addDeltas([d('chrome', 5)]);
     final other = await LocalStore.open(path: inMemoryDatabasePath);
     expect(await other.dayTotals(day), isEmpty);
+  });
+
+  test('open without a path uses the app support directory', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final support = await Directory.systemTemp.createTemp('myuse_support');
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getApplicationSupportDirectory') return support.path;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final s = await LocalStore.open();
+    await s.replaceDay(day, const [
+      AppUsage(appId: 'a', appName: 'A', seconds: 1),
+    ]);
+    expect(File(p.join(support.path, 'myuse.db')).existsSync(), isTrue);
   });
 }

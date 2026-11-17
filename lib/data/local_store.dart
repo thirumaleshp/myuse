@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart'
     show databaseFactoryFfi, sqfliteFfiInit;
@@ -21,7 +23,7 @@ class LocalStore {
       sqfliteFfiInit();
       factory = databaseFactoryFfi;
     }
-    final dbPath = path ?? '${await factory.getDatabasesPath()}/myuse.db';
+    final dbPath = path ?? await _defaultPath(factory);
     final db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
@@ -39,6 +41,19 @@ class LocalStore {
       ),
     );
     return LocalStore._(db);
+  }
+
+  /// An absolute path that doesn't depend on the working directory. Android
+  /// keeps sqflite's default (the app's databases dir). Elsewhere FFI's
+  /// default is relative to the CWD, which is System32 under autostart, so
+  /// the app support directory is used instead.
+  static Future<String> _defaultPath(DatabaseFactory factory) async {
+    if (Platform.isAndroid || Platform.isIOS) {
+      return p.join(await factory.getDatabasesPath(), 'myuse.db');
+    }
+    final dir = await getApplicationSupportDirectory();
+    await dir.create(recursive: true);
+    return p.join(dir.path, 'myuse.db');
   }
 
   static const _markDirty =

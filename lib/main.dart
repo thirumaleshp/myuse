@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:window_manager/legacy.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'app.dart';
@@ -23,6 +24,24 @@ Future<void> main(List<String> args) async {
   } catch (e) {
     debugPrint("Startup failed: $e");
     runApp(MissingConfigApp(message: "MyUse couldn't start: $e"));
+    await _showWindowAfterFailure();
+  }
+}
+
+/// With --minimized the runner keeps the window hidden and only the tray
+/// would reveal it, but the tray is set up after the point that failed. Show
+/// the window so the error is visible rather than the app silently idling.
+Future<void> _showWindowAfterFailure() async {
+  if (!Platform.isWindows) return;
+  try {
+    // The legacy 0.5.x-style API, as in windows_shell.dart.
+    // ignore: deprecated_member_use
+    final wm = windowManager;
+    await wm.ensureInitialized();
+    await wm.show();
+    await wm.focus();
+  } catch (e) {
+    debugPrint('Showing the window after startup failure failed: $e');
   }
 }
 
