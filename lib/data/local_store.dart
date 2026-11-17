@@ -109,6 +109,11 @@ class LocalStore {
     return [for (final r in rows) parseDayKey(r['day'] as String)];
   }
 
+  /// Flags [day] as needing sync again.
+  Future<void> markDirty(DateTime day) async {
+    await _db.rawInsert(_markDirty, [dayKey(day)]);
+  }
+
   Future<void> markSynced(DateTime day) async {
     await _db.update(
       'day_state',

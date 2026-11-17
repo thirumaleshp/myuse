@@ -57,6 +57,13 @@ void main() {
     expect(await store.unsyncedDays(), [day]);
   });
 
+  test('markDirty re-flags a synced day', () async {
+    await store.addDeltas([d('chrome', 5)]);
+    await store.markSynced(day);
+    await store.markDirty(day);
+    expect(await store.unsyncedDays(), [day]);
+  });
+
   test('unsyncedDays ascending', () async {
     final d1 = DateTime(2026, 11, 15);
     await store.addDeltas([d('a', 1, at: day), d('a', 1, at: d1)]);
