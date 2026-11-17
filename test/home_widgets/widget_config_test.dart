@@ -97,4 +97,38 @@ void main() {
           reason: 'preset ${p.toARGB32().toRadixString(16)}');
     }
   });
+
+  test('hex parsing', () {
+    expect(WidgetConfig.fromJson({'bg': '#f5f5f5'}).bg, const Color(0xFFF5F5F5));
+    expect(WidgetConfig.fromJson({'bg': 'F5F5F5'}).bg, WidgetConfig.defaults.bg);
+    expect(WidgetConfig.fromJson({'bg': '#FFF5F5F5'}).bg,
+        WidgetConfig.defaults.bg);
+    expect(WidgetConfig.fromJson({'bg': '#FFF'}).bg, WidgetConfig.defaults.bg);
+  });
+
+  test('NaN and infinite opacity fall back to default', () {
+    expect(
+        WidgetConfig(
+                devices: 'all',
+                panel: WidgetPanel.graph,
+                bg: WidgetConfig.defaults.bg,
+                text: TextMode.auto,
+                opacity: double.nan)
+            .opacity,
+        0.65);
+    expect(WidgetConfig.defaults.copyWith(opacity: double.infinity).opacity,
+        0.65);
+    expect(WidgetConfig.fromJson({'opacity': double.nan}).opacity, 0.65);
+  });
+
+  test('auto text on mid-luminance backgrounds', () {
+    expect(
+        resolvedTextColor(
+            WidgetConfig.defaults.copyWith(bg: const Color(0xFF808080))),
+        const Color(0xFF111111));
+    expect(
+        resolvedTextColor(
+            WidgetConfig.defaults.copyWith(bg: const Color(0xFF707070))),
+        const Color(0xFFFFFFFF));
+  });
 }

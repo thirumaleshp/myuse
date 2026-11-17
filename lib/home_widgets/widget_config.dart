@@ -50,7 +50,9 @@ class WidgetConfig {
     required this.text,
     required double opacity,
     this.useSystemColors = false,
-  }) : opacity = opacity < 0 ? 0 : (opacity > 1 ? 1 : opacity);
+  }) : opacity = (opacity - opacity) != 0
+            ? 0.65 // NaN or infinite
+            : (opacity < 0 ? 0 : (opacity > 1 ? 1 : opacity));
 
   static const WidgetConfig defaults = WidgetConfig(
     devices: 'all',
@@ -142,7 +144,7 @@ Color? _parseHex(String s) {
 }
 
 double _relativeLuminance(Color c) {
-  double lin(double v) => v <= 0.03928
+  double lin(double v) => v <= 0.04045
       ? v / 12.92
       : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
   return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
