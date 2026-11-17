@@ -25,7 +25,13 @@ class SyncService {
   }
 
   Future<void> _run() async {
-    await refreshLocal?.call();
+    // A failed refresh (e.g. no usage channel on a background engine) must not
+    // block uploading what is already stored; only upload failures throw.
+    try {
+      await refreshLocal?.call();
+    } catch (e) {
+      debugPrint('SyncService: refreshLocal failed: $e');
+    }
     for (final day in await store.unsyncedDays()) {
       // Clear the flag before reading so deltas landing mid-upload re-dirty it.
       await store.markSynced(day);

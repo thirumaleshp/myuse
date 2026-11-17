@@ -47,7 +47,7 @@ final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
   Future<void> Function()? refreshLocal;
   if (Platform.isAndroid) {
     final collector = ref.watch(androidCollectorProvider);
-    refreshLocal = androidRefreshLocal(store, collector);
+    refreshLocal = androidRefreshLocal(store, collector, days: 7);
   }
   return SyncService(
     repo: ref.watch(syncRepositoryProvider),

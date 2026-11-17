@@ -35,7 +35,7 @@ void androidWorkerDispatcher() {
         repo: SyncRepository(client),
         store: store,
         deviceId: deviceId,
-        refreshLocal: androidRefreshLocal(store, collector),
+        refreshLocal: androidRefreshLocal(store, collector, days: 2),
       );
       await service.syncNow();
     } catch (e) {

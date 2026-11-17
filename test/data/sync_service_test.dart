@@ -135,6 +135,31 @@ void main() {
     expect(ran, isTrue);
   });
 
+  test('refreshLocal failure still uploads dirty days', () async {
+    final s = SyncService(
+      repo: fake,
+      store: store,
+      deviceId: 'dev',
+      refreshLocal: () async => throw Exception('MissingPluginException'),
+    );
+    await s.syncNow();
+    expect(fake.upserts, [day]);
+    expect(fake.touches, 1);
+    expect(await store.unsyncedDays(), isEmpty);
+  });
+
+  test('refreshLocal failure plus upload failure still throws', () async {
+    fake.fail = true;
+    final s = SyncService(
+      repo: fake,
+      store: store,
+      deviceId: 'dev',
+      refreshLocal: () async => throw StateError('refresh'),
+    );
+    await expectLater(s.syncNow(), throwsException);
+    expect(await store.unsyncedDays(), [day]);
+  });
+
   test('concurrent syncNow returns the in-flight future', () async {
     final gate = Completer<void>();
     fake.onUpsert = () => gate.future;

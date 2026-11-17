@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:myuse_usage/myuse_usage.dart';
 
 import '../../core/day.dart';
 import '../../core/models.dart';
@@ -9,7 +10,7 @@ class AndroidCollector {
   final MethodChannel _channel;
 
   AndroidCollector({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('myuse/usage');
+    : _channel = channel ?? const MethodChannel(myuseUsageChannel);
 
   Future<bool> hasPermission() async =>
       await _channel.invokeMethod<bool>('hasPermission') ?? false;
@@ -69,17 +70,19 @@ class AndroidCollector {
   }
 }
 
-/// The Android `refreshLocal` for SyncService: re-collects today and yesterday
-/// into [store] when usage access is granted. Shared by the app and the
-/// background worker.
+/// The Android `refreshLocal` for SyncService: re-collects the last [days]
+/// days (today first) into [store] when usage access is granted. The worker
+/// uses 2; app open and resume use 7, since Android keeps about a week of
+/// events and a phone may not have synced for days.
 Future<void> Function() androidRefreshLocal(
   LocalStore store,
-  AndroidCollector collector,
-) => () async {
+  AndroidCollector collector, {
+  required int days,
+}) => () async {
   if (!await collector.hasPermission()) return;
   final today = dayOf(DateTime.now());
-  final yesterday = DateTime(today.year, today.month, today.day - 1);
-  for (final day in [today, yesterday]) {
+  for (var i = 0; i < days; i++) {
+    final day = DateTime(today.year, today.month, today.day - i);
     await store.replaceDay(day, await collector.collectDay(day));
   }
 };

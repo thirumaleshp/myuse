@@ -27,19 +27,35 @@ void main() {
     store = await LocalStore.open(path: inMemoryDatabasePath);
   });
 
-  test('granted: writes today and yesterday', () async {
-    final c = FakeCollector(true);
-    await androidRefreshLocal(store, c)();
+  List<DateTime> lastDays(int n) {
     final today = dayOf(DateTime.now());
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
-    expect(c.collected, [today, yesterday]);
-    expect(await store.dayTotals(today), hasLength(1));
-    expect(await store.dayTotals(yesterday), hasLength(1));
+    return [
+      for (var i = 0; i < n; i++)
+        DateTime(today.year, today.month, today.day - i),
+    ];
+  }
+
+  test('granted, 2 days: writes today and yesterday', () async {
+    final c = FakeCollector(true);
+    await androidRefreshLocal(store, c, days: 2)();
+    final days = lastDays(2);
+    expect(c.collected, days);
+    for (final d in days) {
+      expect(await store.dayTotals(d), hasLength(1));
+    }
+  });
+
+  test('granted, 7 days: writes today and the 6 days before', () async {
+    final c = FakeCollector(true);
+    await androidRefreshLocal(store, c, days: 7)();
+    final days = lastDays(7);
+    expect(c.collected, days);
+    expect(await store.unsyncedDays(), days.reversed.toList());
   });
 
   test('not granted: writes nothing', () async {
     final c = FakeCollector(false);
-    await androidRefreshLocal(store, c)();
+    await androidRefreshLocal(store, c, days: 7)();
     expect(c.collected, isEmpty);
     expect(await store.unsyncedDays(), isEmpty);
   });

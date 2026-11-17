@@ -1,0 +1,21 @@
+name: myuse_usage
+description: "MyUse's Android usage-stats bridge (the myuse/usage channel)."
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.13.4
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# A plugin rather than code in MainActivity so the channel is registered on
+# every engine, including the one workmanager starts for background sync.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.myuse.myuse_usage
+        pluginClass: MyuseUsagePlugin
