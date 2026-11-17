@@ -7,12 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/day.dart';
 import '../core/models.dart';
 import '../core/summary.dart';
+import '../data/sync_repository.dart';
 import 'providers.dart';
 
 enum DashRange { today, week }
 
 /// What the dashboard needs from the cloud; tests override it with fake data.
 abstract class DashboardSource {
+  /// Reads straight from a [SyncRepository] (used by the background worker).
+  factory DashboardSource.fromRepo(SyncRepository repo) = _DirectSource;
+
   Future<List<DeviceInfo>> fetchDevices();
   Future<List<UsageRow>> fetchRows(DateTime from, DateTime to);
 }
@@ -20,6 +24,18 @@ abstract class DashboardSource {
 final dashboardSourceProvider = Provider<DashboardSource>(
   (ref) => _RepoSource(ref),
 );
+
+class _DirectSource implements DashboardSource {
+  final SyncRepository _repo;
+  _DirectSource(this._repo);
+
+  @override
+  Future<List<DeviceInfo>> fetchDevices() => _repo.fetchDevices();
+
+  @override
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) =>
+      _repo.fetchRows(from, to);
+}
 
 class _RepoSource implements DashboardSource {
   final Ref _ref;

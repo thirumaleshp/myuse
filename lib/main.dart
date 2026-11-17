@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:window_manager/legacy.dart';
@@ -11,6 +13,8 @@ import 'background/android_worker.dart';
 import 'background/windows_shell.dart';
 import 'data/local_store.dart';
 import 'data/session_refresh.dart';
+import 'home_widgets/widget_bridge.dart';
+import 'home_widgets/widget_config_app.dart';
 import 'platform/windows/foreground_probe.dart';
 import 'platform/windows/win_tracker.dart';
 import 'ui/dashboard_data.dart';
@@ -20,6 +24,16 @@ const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 Future<void> main(List<String> args) async {
+  // WidgetConfigActivity starts Flutter on `/widget-config?id=…&size=…`. On
+  // Windows the route is always `/`.
+  if (Platform.isAndroid) {
+    final route = PlatformDispatcher.instance.defaultRouteName;
+    if (route.startsWith('/widget-config')) {
+      WidgetsFlutterBinding.ensureInitialized();
+      _runWidgetConfig(route);
+      return;
+    }
+  }
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await _start(args);
@@ -28,6 +42,25 @@ Future<void> main(List<String> args) async {
     runApp(MissingConfigApp(message: "MyUse couldn't start: $e"));
     await _showWindowAfterFailure();
   }
+}
+
+/// The widget settings screen only: no tracker, Supabase or shell.
+void _runWidgetConfig(String route) {
+  const channel = MethodChannel('myuse/widget_config');
+  final parsed = WidgetConfigApp.parseRoute(route);
+  if (parsed == null) {
+    // The activity validates the id first, so this is not expected.
+    channel.invokeMethod<void>('finish', {'saved': false});
+    return;
+  }
+  runApp(
+    WidgetConfigApp(
+      id: parsed.id,
+      size: parsed.size,
+      bridge: HomeWidgetBridge(),
+      channel: channel,
+    ),
+  );
 }
 
 /// With --minimized the runner keeps the window hidden and only the tray

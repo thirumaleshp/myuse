@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/session_refresh.dart';
+import 'home_widgets/widget_bridge.dart';
+import 'home_widgets/widget_providers.dart';
+import 'home_widgets/widget_publisher.dart';
 import 'ui/dashboard_data.dart';
 import 'ui/dashboard_screen.dart';
 import 'ui/permission_screen.dart';
@@ -30,8 +34,35 @@ class MissingConfigApp extends StatelessWidget {
   );
 }
 
-class MyUseApp extends StatelessWidget {
+class MyUseApp extends StatefulWidget {
   const MyUseApp({super.key});
+
+  @override
+  State<MyUseApp> createState() => _MyUseAppState();
+}
+
+class _MyUseAppState extends State<MyUseApp> {
+  StreamSubscription<AuthState>? _signOutSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Subscribed once, so a rebuild never republishes. The widgets must stop
+    // showing the previous user's numbers as soon as the session ends.
+    if (Platform.isAndroid) {
+      _signOutSub = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
+        if (s.event == AuthChangeEvent.signedOut) {
+          publishSignedOut(HomeWidgetBridge());
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _signOutSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +188,8 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     } catch (e) {
       debugPrint('Sync failed: $e');
     }
+    // Also after a failed sync: publish falls back to local totals offline.
+    if (mounted) await publishWidgetsFromRef(ref);
   }
 
   @override

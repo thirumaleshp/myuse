@@ -7,7 +7,10 @@ import '../data/local_store.dart';
 import '../data/session_refresh.dart';
 import '../data/sync_repository.dart';
 import '../data/sync_service.dart';
+import '../home_widgets/widget_bridge.dart';
+import '../home_widgets/widget_publisher.dart';
 import '../platform/android/android_channel.dart';
+import '../ui/dashboard_data.dart';
 
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -47,7 +50,20 @@ void androidWorkerDispatcher() {
         deviceId: deviceId,
         refreshLocal: androidRefreshLocal(store, collector, days: 2),
       );
-      await service.syncNow();
+      try {
+        await service.syncNow();
+      } catch (e) {
+        debugPrint('Background sync failed: $e');
+      }
+      // Also after a failed sync: publish falls back to local totals offline.
+      // It never throws.
+      await publishSnapshot(
+        bridge: HomeWidgetBridge(),
+        source: DashboardSource.fromRepo(SyncRepository(client)),
+        store: store,
+        deviceId: deviceId,
+        isSignedIn: () => client.auth.currentSession != null,
+      );
     } catch (e) {
       debugPrint('Background sync failed: $e');
     }
