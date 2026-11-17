@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../ui/dashboard_data.dart';
 import '../ui/providers.dart';
@@ -15,6 +16,13 @@ final widgetBridgeProvider = Provider<WidgetBridge>(
 
 /// Whether widget publishing applies; overridden in tests.
 final isAndroidProvider = Provider<bool>((ref) => Platform.isAndroid);
+
+/// Whether a user is signed in right now; read at write time by the
+/// publisher. Overridden in tests.
+final isSignedInProvider = Provider<bool Function()>(
+  (ref) =>
+      () => Supabase.instance.client.auth.currentSession != null,
+);
 
 /// Publishes the widget snapshot from the app's providers. Android only.
 /// Never throws, so callers can fire-and-forget.
@@ -33,6 +41,7 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
       source: ref.read(dashboardSourceProvider),
       store: ref.read(localStoreProvider),
       deviceId: deviceId,
+      isSignedIn: ref.read(isSignedInProvider),
     );
   } catch (e) {
     debugPrint('Widget publish failed: $e');

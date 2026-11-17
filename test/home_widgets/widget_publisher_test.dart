@@ -35,6 +35,7 @@ class FakeSource implements DashboardSource {
   List<DeviceInfo> devices = const [];
   List<UsageRow> rows = const [];
   (DateTime, DateTime)? range;
+  void Function()? onFetchRows;
 
   @override
   Future<List<DeviceInfo>> fetchDevices() async {
@@ -46,6 +47,7 @@ class FakeSource implements DashboardSource {
   Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async {
     if (fail) throw Exception('network');
     range = (from, to);
+    onFetchRows?.call();
     return rows;
   }
 }
@@ -58,6 +60,7 @@ void main() {
   late LocalStore store;
   late FakeBridge bridge;
   late FakeSource source;
+  late bool signedIn;
 
   UsageRow row(String dev, String app, int s) =>
       UsageRow(deviceId: dev, day: today, appId: app, appName: app, seconds: s);
@@ -68,12 +71,14 @@ void main() {
     store: store,
     deviceId: deviceId,
     now: () => now,
+    isSignedIn: () => signedIn,
   );
 
   setUp(() async {
     sqfliteFfiInit();
     store = await LocalStore.open(path: inMemoryDatabasePath);
     bridge = FakeBridge();
+    signedIn = true;
     source = FakeSource()
       ..devices = [ph, pc]
       ..rows = [row('ph', 'yt', 600), row('pc', 'code', 3600)];
@@ -143,5 +148,37 @@ void main() {
     await publishSignedOut(bridge);
     source.fail = true;
     await publish();
+  });
+
+  test('signed out mid-fetch writes nothing', () async {
+    source.onFetchRows = () => signedIn = false;
+    await publish();
+    expect(bridge.data, isEmpty);
+    expect(bridge.updates, 0);
+  });
+
+  test('signed out mid-fetch keeps the signed-out marker', () async {
+    await publishSignedOut(bridge);
+    final marker = bridge.data['widget_snapshot'];
+    source.onFetchRows = () => signedIn = false;
+    await publish();
+    expect(bridge.data['widget_snapshot'], marker);
+    expect(bridge.updates, 1);
+  });
+
+  test('reads the clock once per publish', () async {
+    var calls = 0;
+    await publishSnapshot(
+      bridge: bridge,
+      source: source,
+      store: store,
+      deviceId: 'ph',
+      isSignedIn: () => true,
+      now: () {
+        calls++;
+        return now;
+      },
+    );
+    expect(calls, 1);
   });
 }

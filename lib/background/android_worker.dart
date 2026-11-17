@@ -62,6 +62,7 @@ void androidWorkerDispatcher() {
         source: DashboardSource.fromRepo(SyncRepository(client)),
         store: store,
         deviceId: deviceId,
+        isSignedIn: () => client.auth.currentSession != null,
       );
     } catch (e) {
       debugPrint('Background sync failed: $e');

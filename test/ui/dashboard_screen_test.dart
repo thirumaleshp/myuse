@@ -286,6 +286,7 @@ void _publishTests() {
           localStoreProvider.overrideWithValue(store),
           widgetBridgeProvider.overrideWithValue(bridge),
           isAndroidProvider.overrideWithValue(android),
+          isSignedInProvider.overrideWithValue(() => true),
         ],
         child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
       ),

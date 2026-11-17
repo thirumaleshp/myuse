@@ -13,25 +13,36 @@ const widgetSnapshotKey = 'widget_snapshot';
 /// Builds the snapshot from the cloud and writes it for the widgets. When the
 /// fetch fails, only this device's numbers are refreshed from the local store
 /// on top of the previous snapshot. Never throws.
+///
+/// [isSignedIn] is checked again just before writing: a sign-out during the
+/// fetch has already written the signed-out marker, which must not be
+/// overwritten with the previous user's numbers.
 Future<void> publishSnapshot({
   required WidgetBridge bridge,
   required DashboardSource source,
   required LocalStore store,
   required String? deviceId,
+  required bool Function() isSignedIn,
   DateTime Function() now = DateTime.now,
 }) async {
   try {
-    final (from, to) = rangeBounds(DashRange.week, now());
+    // One instant for the range, the snapshot and the offline fallback.
+    final t = now();
+    final (from, to) = rangeBounds(DashRange.week, t);
     Map<String, dynamic>? snapshot;
     try {
       final devices = await source.fetchDevices();
       final rows = await source.fetchRows(from, to);
-      snapshot = WidgetSnapshot.build(devices: devices, rows: rows, now: now());
+      snapshot = WidgetSnapshot.build(devices: devices, rows: rows, now: t);
     } catch (e) {
       debugPrint('Widget fetch failed, using local totals: $e');
-      snapshot = await _offlineSnapshot(bridge, store, deviceId, now);
+      snapshot = await _offlineSnapshot(bridge, store, deviceId, t);
     }
     if (snapshot == null) return;
+    if (!isSignedIn()) {
+      debugPrint('Signed out during widget publish; not writing');
+      return;
+    }
     await bridge.write(widgetSnapshotKey, jsonEncode(snapshot));
     await bridge.updateAll();
   } catch (e) {
@@ -43,13 +54,12 @@ Future<Map<String, dynamic>?> _offlineSnapshot(
   WidgetBridge bridge,
   LocalStore store,
   String? deviceId,
-  DateTime Function() now,
+  DateTime t,
 ) async {
   if (deviceId == null) return null;
   final raw = await bridge.read(widgetSnapshotKey);
   if (raw == null) return null;
   final previous = jsonDecode(raw) as Map<String, dynamic>;
-  final t = now();
   return WidgetSnapshot.withLocalTotals(
     previous,
     deviceId: deviceId,
