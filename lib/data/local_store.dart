@@ -64,9 +64,6 @@ class LocalStore {
   static const _writeDashCacheSql =
       'INSERT OR REPLACE INTO dash_cache(user_id, json) VALUES(?, ?)';
 
-  @visibleForTesting
-  static const dashCacheSql = [_createDashCacheSql, _writeDashCacheSql];
-
   /// Version 3: whether a day was last collected after it ended (see
   /// [replaceDay]). Days from before the upgrade read as not complete.
   static const _addCompleteSql =
@@ -92,13 +89,26 @@ class LocalStore {
 
   /// Run after [_ensureDayStateSql]. An update, not INSERT OR REPLACE, so
   /// the complete flag is kept.
-  @visibleForTesting
-  static const markDirtySql = 'UPDATE day_state SET dirty = 1 WHERE day = ?';
+  static const _markDirtySql = 'UPDATE day_state SET dirty = 1 WHERE day = ?';
 
   /// Args: flag, day, flag. Matches no row when the flag is already set, so
   /// an unchanged day is not written.
   static const _setCompleteSql =
       'UPDATE day_state SET complete = ? WHERE day = ? AND complete IS NOT ?';
+
+  /// The hand-written SQL that runs on Android, for the test that runs it:
+  /// a new database's schema, the upgrades in order, and the writes.
+  @visibleForTesting
+  static const androidSql = (
+    create: [_createUsageSql, _createDayStateSql, _createDashCacheSql],
+    upgrade: [_createDashCacheSql, _addCompleteSql],
+    write: [
+      _writeDashCacheSql,
+      _ensureDayStateSql,
+      _markDirtySql,
+      _setCompleteSql,
+    ],
+  );
 
   /// Adds every delta's seconds (duplicates included) atomically.
   ///
@@ -119,7 +129,7 @@ class LocalStore {
           [k, d.appId, d.appName, d.seconds],
         );
         batch.rawInsert(_ensureDayStateSql, [k]);
-        batch.rawUpdate(markDirtySql, [k]);
+        batch.rawUpdate(_markDirtySql, [k]);
       }
       await batch.commit(noResult: true);
     });
@@ -170,7 +180,7 @@ class LocalStore {
           'seconds': a.seconds,
         });
       }
-      await txn.rawUpdate(markDirtySql, [k]);
+      await txn.rawUpdate(_markDirtySql, [k]);
       return true;
     });
   }
@@ -238,7 +248,7 @@ class LocalStore {
     final k = dayKey(day);
     await _db.transaction((txn) async {
       await txn.rawInsert(_ensureDayStateSql, [k]);
-      await txn.rawUpdate(markDirtySql, [k]);
+      await txn.rawUpdate(_markDirtySql, [k]);
     });
   }
 

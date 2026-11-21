@@ -298,12 +298,6 @@ void main() {
       expect(await store.readDashCache('u1'), '{"a":1}');
     });
 
-    test('its SQL runs on SQLite 3.8 (no UPSERT)', () {
-      for (final sql in LocalStore.dashCacheSql) {
-        expect(sql, isNot(contains('ON CONFLICT')));
-      }
-    });
-
     test('a version 1 database is upgraded in place', () async {
       final dir = await Directory.systemTemp.createTemp('myuse_v1');
       addTearDown(() => dir.delete(recursive: true));
@@ -357,8 +351,57 @@ void main() {
     expect(await other.dayTotals(day), isEmpty);
   });
 
-  test('Android-reachable dirty flag SQL avoids UPSERT (SQLite < 3.24)', () {
-    expect(LocalStore.markDirtySql, isNot(contains('ON CONFLICT')));
+  group('Android SQL', () {
+    // Android runs its system SQLite (3.9-3.22 on minSdk 24); FFI bundles a
+    // modern one. So each statement is run here to show it is valid against
+    // the schema, and checked for the newer syntax it could slip into.
+    final sql = LocalStore.androidSql;
+
+    Future<Database> rawDb() async {
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      addTearDown(db.close);
+      return db;
+    }
+
+    Future<void> runWrites(Database db) async {
+      for (final s in sql.write) {
+        final args = List.filled('?'.allMatches(s).length, '2026-11-17');
+        await db.execute(s, args);
+      }
+    }
+
+    test('runs on a new database', () async {
+      final db = await rawDb();
+      for (final s in sql.create) {
+        await db.execute(s);
+      }
+      await runWrites(db);
+    });
+
+    test('runs on a version 1 database after the upgrades', () async {
+      final db = await rawDb();
+      await db.execute(
+        'CREATE TABLE usage(day TEXT, app_id TEXT, app_name TEXT, '
+        'seconds INTEGER, PRIMARY KEY(day, app_id))',
+      );
+      await db.execute(
+        'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER)',
+      );
+      for (final s in sql.upgrade) {
+        await db.execute(s);
+      }
+      await runWrites(db);
+    });
+
+    test('has no UPSERT (3.24) or RETURNING (3.35)', () {
+      for (final s in [...sql.create, ...sql.upgrade, ...sql.write]) {
+        expect(s.toUpperCase(), isNot(contains('ON CONFLICT')));
+        expect(s.toUpperCase(), isNot(contains('RETURNING')));
+      }
+    });
   });
 
   test('markDirty on a never-seen day flags it', () async {
