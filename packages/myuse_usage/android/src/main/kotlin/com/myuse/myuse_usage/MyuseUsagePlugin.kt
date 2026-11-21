@@ -94,7 +94,10 @@ class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
 
     /**
      * Runs [work] on [executor] and replies on the main thread, where
-     * MethodChannel results must be delivered.
+     * MethodChannel results must be delivered. Any Throwable is caught, not
+     * just Exception: an Error (OutOfMemoryError, LinkageError) would
+     * otherwise end the task without a reply and leave the Dart call (and
+     * every later sync waiting on it) hanging.
      */
     private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
         val ex = executor
@@ -105,10 +108,10 @@ class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
         try {
             ex.execute {
                 var value: Any? = null
-                var failure: Exception? = null
+                var failure: Throwable? = null
                 try {
                     value = work()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     failure = e
                 }
                 mainHandler.post {
