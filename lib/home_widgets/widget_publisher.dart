@@ -73,7 +73,13 @@ Future<Map<String, dynamic>?> _offlineSnapshot(
   if (deviceId == null) return null;
   final raw = await bridge.read(widgetSnapshotKey);
   if (raw == null) return null;
-  final previous = jsonDecode(raw) as Map<String, dynamic>;
+  final Map<String, dynamic> previous;
+  try {
+    previous = jsonDecode(raw) as Map<String, dynamic>;
+  } catch (e) {
+    debugPrint('Previous widget snapshot is corrupt, not using it: $e');
+    return null;
+  }
   return WidgetSnapshot.withLocalTotals(
     previous,
     deviceId: deviceId,

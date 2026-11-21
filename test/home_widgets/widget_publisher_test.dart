@@ -125,6 +125,22 @@ void main() {
     expect(bridge.updates, 0);
   });
 
+  test('corrupt previous snapshot is logged and nothing is written', () async {
+    bridge.data['widget_snapshot'] = '{not json';
+    source.fail = true;
+    await publish();
+    expect(bridge.data['widget_snapshot'], '{not json');
+    expect(bridge.updates, 0);
+  });
+
+  test('non-object previous snapshot writes nothing', () async {
+    bridge.data['widget_snapshot'] = '[1,2]';
+    source.fail = true;
+    await publish();
+    expect(bridge.data['widget_snapshot'], '[1,2]');
+    expect(bridge.updates, 0);
+  });
+
   test('fetch failure with null deviceId writes nothing', () async {
     await publish();
     source.fail = true;

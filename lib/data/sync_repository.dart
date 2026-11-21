@@ -127,18 +127,17 @@ class SyncRepository implements UsageUploader, DeviceRegistrar {
 
   Future<List<DeviceInfo>> fetchDevices() async {
     final rows = await _c.from('devices').select().order('created_at');
-    return [
-      for (final r in rows)
-        DeviceInfo(
-          id: r['id'] as String,
-          name: r['name'] as String,
-          platform: r['platform'] as String,
-          lastSeenAt: r['last_seen_at'] == null
-              ? null
-              : DateTime.parse(r['last_seen_at'] as String),
-        ),
-    ];
+    return parseDevices(rows);
   }
+
+  /// Maps server rows, skipping (and logging) malformed ones.
+  static List<DeviceInfo> parseDevices(Iterable<Object?> rows) => [
+    for (final r in rows) ?DeviceInfo.tryFromJson(r),
+  ];
+
+  static List<UsageRow> parseUsageRows(Iterable<Object?> rows) => [
+    for (final r in rows) ?UsageRow.tryFromJson(r),
+  ];
 
   Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async {
     final out = <UsageRow>[];
@@ -153,17 +152,7 @@ class SyncRepository implements UsageUploader, DeviceRegistrar {
           .order('device_id')
           .order('app_id')
           .range(offset, offset + _pageSize - 1);
-      for (final r in page) {
-        out.add(
-          UsageRow(
-            deviceId: r['device_id'] as String,
-            day: parseDayKey(r['day'] as String),
-            appId: r['app_id'] as String,
-            appName: r['app_name'] as String,
-            seconds: r['seconds'] as int,
-          ),
-        );
-      }
+      out.addAll(parseUsageRows(page));
       if (page.length < _pageSize) break;
       offset += _pageSize;
     }

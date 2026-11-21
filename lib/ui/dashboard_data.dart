@@ -182,29 +182,16 @@ String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
     });
 
 (List<DeviceInfo>, List<UsageRow>) decodeCache(String json) {
-  final m = jsonDecode(json) as Map<String, dynamic>;
-  final devices = [
-    for (final d in m['devices'] as List)
-      DeviceInfo(
-        id: d['id'] as String,
-        name: d['name'] as String,
-        platform: d['platform'] as String,
-        lastSeenAt: d['last_seen_at'] == null
-            ? null
-            : DateTime.parse(d['last_seen_at'] as String),
-      ),
-  ];
-  final rows = [
-    for (final r in m['rows'] as List)
-      UsageRow(
-        deviceId: r['device_id'] as String,
-        day: parseDayKey(r['day'] as String),
-        appId: r['app_id'] as String,
-        appName: r['app_name'] as String,
-        seconds: r['seconds'] as int,
-      ),
-  ];
-  return (devices, rows);
+  try {
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    return (
+      SyncRepository.parseDevices(m['devices'] as List),
+      SyncRepository.parseUsageRows(m['rows'] as List),
+    );
+  } catch (e, st) {
+    logError('Ignoring unreadable dashboard cache', e, st);
+    return (const <DeviceInfo>[], const <UsageRow>[]);
+  }
 }
 
 /// Fetches devices and the 7-day rows once for the whole dashboard (and the

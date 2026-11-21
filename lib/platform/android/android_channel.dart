@@ -9,6 +9,26 @@ import '../../core/models.dart';
 import '../../data/local_store.dart';
 import 'usage_events.dart';
 
+/// Maps platform-channel event maps, skipping (and logging) malformed ones.
+List<UsageEvent> parseUsageEvents(Iterable<Object?> raw) {
+  final out = <UsageEvent>[];
+  for (final m in raw) {
+    try {
+      final e = m as Map;
+      out.add(
+        UsageEvent(
+          packageName: e['pkg'] as String,
+          type: (e['type'] as num).toInt(),
+          timestampMs: (e['ts'] as num).toInt(),
+        ),
+      );
+    } catch (err) {
+      debugPrint('Skipping malformed usage event: $err');
+    }
+  }
+  return out;
+}
+
 class AndroidCollector {
   final MethodChannel _channel;
   final DateTime Function() _now;
@@ -56,7 +76,7 @@ class AndroidCollector {
           'endMs': windows.values.map((w) => w.$2).reduce(math.max),
         }) ??
         const [];
-    final events = _parseEvents(raw);
+    final events = parseUsageEvents(raw);
     final excluded = await _excludedPackages();
 
     final secondsByDay = <DateTime, Map<String, int>>{
@@ -81,29 +101,6 @@ class AndroidCollector {
     return result;
   }
 
-  /// Malformed entries are skipped (and counted in the log), not fatal.
-  static List<UsageEvent> _parseEvents(List<Object?> raw) {
-    final events = <UsageEvent>[];
-    var skipped = 0;
-    for (final m in raw) {
-      if (m is Map &&
-          m['pkg'] is String &&
-          m['type'] is num &&
-          m['ts'] is num) {
-        events.add(
-          UsageEvent(
-            packageName: m['pkg'] as String,
-            type: (m['type'] as num).toInt(),
-            timestampMs: (m['ts'] as num).toInt(),
-          ),
-        );
-      } else {
-        skipped++;
-      }
-    }
-    if (skipped > 0) debugPrint('Skipped $skipped malformed usage events');
-    return events;
-  }
 
   Future<Set<String>> _excludedPackages() async {
     final raw =

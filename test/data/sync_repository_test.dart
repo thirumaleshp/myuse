@@ -128,4 +128,30 @@ void main() {
       expect(recorder.requests, hasLength(1));
     });
   });
+
+  test('parseDevices and parseUsageRows skip bad rows', () {
+    final devices = SyncRepository.parseDevices([
+      {'id': 'a', 'name': 'P', 'platform': 'android'},
+      {'id': null, 'name': 'P', 'platform': 'android'},
+    ]);
+    expect(devices.map((d) => d.id), ['a']);
+    final rows = SyncRepository.parseUsageRows([
+      {
+        'device_id': 'a',
+        'day': '2026-11-17',
+        'app_id': 'x',
+        'app_name': 'X',
+        'seconds': 12.0,
+      },
+      {
+        'device_id': 'a',
+        'day': '2026-11-17',
+        'app_id': 'y',
+        'app_name': 'Y',
+        'seconds': 'oops',
+      },
+    ]);
+    expect(rows, hasLength(1));
+    expect(rows.single.seconds, 12);
+  });
 }
