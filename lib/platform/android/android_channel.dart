@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:myuse_usage/myuse_usage.dart';
 
@@ -8,9 +11,12 @@ import 'usage_events.dart';
 
 class AndroidCollector {
   final MethodChannel _channel;
+  final DateTime Function() _now;
 
-  AndroidCollector({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(myuseUsageChannel);
+  /// [now] is injectable for tests.
+  AndroidCollector({MethodChannel? channel, DateTime Function()? now})
+    : _channel = channel ?? const MethodChannel(myuseUsageChannel),
+      _now = now ?? DateTime.now;
 
   Future<bool> hasPermission() async =>
       await _channel.invokeMethod<bool>('hasPermission') ?? false;
@@ -19,54 +25,103 @@ class AndroidCollector {
       _channel.invokeMethod<void>('openSettings');
 
   /// Per-app foreground seconds for [day], sorted by seconds descending.
-  Future<List<AppUsage>> collectDay(DateTime day) async {
-    final start = dayOf(day);
-    final nextDay = DateTime(start.year, start.month, start.day + 1);
-    final now = DateTime.now();
-    final end = nextDay.isBefore(now) ? nextDay : now;
-    final startMs = start.millisecondsSinceEpoch;
-    final endMs = end.millisecondsSinceEpoch;
-    if (endMs <= startMs) return const [];
+  Future<List<AppUsage>> collectDay(DateTime day) async =>
+      (await collectDays([day]))[dayOf(day)] ?? const [];
+
+  /// Per-app foreground seconds for each of [days], keyed by local midnight
+  /// and sorted by seconds descending.
+  ///
+  /// One `queryEvents` covers [earliest day start, min(now, latest day end));
+  /// each day is then cut from those events with its own window, so a session
+  /// across midnight is split between the days. `excludedPackages` and
+  /// `appLabels` (for the union of packages) are fetched once.
+  Future<Map<DateTime, List<AppUsage>>> collectDays(List<DateTime> days) async {
+    final now = _now();
+    final result = <DateTime, List<AppUsage>>{
+      for (final d in days) dayOf(d): const [],
+    };
+    final windows = <DateTime, (int, int)>{};
+    for (final start in result.keys) {
+      final nextDay = DateTime(start.year, start.month, start.day + 1);
+      final end = nextDay.isBefore(now) ? nextDay : now;
+      final startMs = start.millisecondsSinceEpoch;
+      final endMs = end.millisecondsSinceEpoch;
+      if (endMs > startMs) windows[start] = (startMs, endMs);
+    }
+    if (windows.isEmpty) return result;
 
     final raw =
-        await _channel.invokeListMethod<Map>('queryEvents', {
-          'startMs': startMs,
-          'endMs': endMs,
+        await _channel.invokeListMethod<Object?>('queryEvents', {
+          'startMs': windows.values.map((w) => w.$1).reduce(math.min),
+          'endMs': windows.values.map((w) => w.$2).reduce(math.max),
         }) ??
-        const <Map>[];
-    final events = [
-      for (final m in raw)
-        UsageEvent(
-          packageName: m['pkg'] as String,
-          type: (m['type'] as num).toInt(),
-          timestampMs: (m['ts'] as num).toInt(),
-        ),
-    ];
+        const [];
+    final events = _parseEvents(raw);
+    final excluded = await _excludedPackages();
 
-    final excluded = ((await _channel.invokeListMethod<String>(
-              'excludedPackages',
-            )) ??
-            const <String>[])
-        .toSet();
-    final seconds = foregroundSeconds(events, startMs: startMs, endMs: endMs)
-      ..removeWhere((pkg, s) => s <= 0 || excluded.contains(pkg));
-    if (seconds.isEmpty) return const [];
+    final secondsByDay = <DateTime, Map<String, int>>{
+      for (final MapEntry(key: day, value: (startMs, endMs)) in windows.entries)
+        day: foregroundSeconds(events, startMs: startMs, endMs: endMs)
+          ..removeWhere((pkg, s) => s <= 0 || excluded.contains(pkg)),
+    };
+    final packages = {for (final s in secondsByDay.values) ...s.keys};
+    if (packages.isEmpty) return result;
+    final labels = await _appLabels(packages.toList());
 
-    final labels =
-        await _channel.invokeMapMethod<String, String>('appLabels', {
-          'packages': seconds.keys.toList(),
-        }) ??
-        const <String, String>{};
-
-    final result = [
-      for (final e in seconds.entries)
-        AppUsage(
-          appId: e.key,
-          appName: labels[e.key] ?? e.key,
-          seconds: e.value,
-        ),
-    ]..sort((a, b) => b.seconds.compareTo(a.seconds));
+    for (final MapEntry(key: day, value: seconds) in secondsByDay.entries) {
+      result[day] = [
+        for (final e in seconds.entries)
+          AppUsage(
+            appId: e.key,
+            appName: labels[e.key] ?? e.key,
+            seconds: e.value,
+          ),
+      ]..sort((a, b) => b.seconds.compareTo(a.seconds));
+    }
     return result;
+  }
+
+  /// Malformed entries are skipped (and counted in the log), not fatal.
+  static List<UsageEvent> _parseEvents(List<Object?> raw) {
+    final events = <UsageEvent>[];
+    var skipped = 0;
+    for (final m in raw) {
+      if (m is Map &&
+          m['pkg'] is String &&
+          m['type'] is num &&
+          m['ts'] is num) {
+        events.add(
+          UsageEvent(
+            packageName: m['pkg'] as String,
+            type: (m['type'] as num).toInt(),
+            timestampMs: (m['ts'] as num).toInt(),
+          ),
+        );
+      } else {
+        skipped++;
+      }
+    }
+    if (skipped > 0) debugPrint('Skipped $skipped malformed usage events');
+    return events;
+  }
+
+  Future<Set<String>> _excludedPackages() async {
+    final raw =
+        await _channel.invokeListMethod<Object?>('excludedPackages') ??
+        const [];
+    return raw.whereType<String>().toSet();
+  }
+
+  Future<Map<String, String>> _appLabels(List<String> packages) async {
+    final raw =
+        await _channel.invokeMapMethod<Object?, Object?>('appLabels', {
+          'packages': packages,
+        }) ??
+        const {};
+    return {
+      for (final MapEntry(:key, :value) in raw.entries)
+        if (key is String && value is String) key: value,
+    };
   }
 }
 
@@ -81,8 +136,12 @@ Future<void> Function() androidRefreshLocal(
 }) => () async {
   if (!await collector.hasPermission()) return;
   final today = dayOf(DateTime.now());
-  for (var i = 0; i < days; i++) {
-    final day = DateTime(today.year, today.month, today.day - i);
-    await store.replaceDay(day, await collector.collectDay(day));
+  final wanted = [
+    for (var i = 0; i < days; i++)
+      DateTime(today.year, today.month, today.day - i),
+  ];
+  final collected = await collector.collectDays(wanted);
+  for (final day in wanted) {
+    await store.replaceDay(day, collected[day] ?? const []);
   }
 };

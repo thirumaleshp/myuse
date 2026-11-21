@@ -14,9 +14,12 @@ class FakeCollector extends AndroidCollector {
   Future<bool> hasPermission() async => granted;
 
   @override
-  Future<List<AppUsage>> collectDay(DateTime day) async {
-    collected.add(day);
-    return [AppUsage(appId: 'a', appName: 'A', seconds: 10)];
+  Future<Map<DateTime, List<AppUsage>>> collectDays(List<DateTime> days) async {
+    collected.addAll(days);
+    return {
+      for (final d in days)
+        d: [AppUsage(appId: 'a', appName: 'A', seconds: 10)],
+    };
   }
 }
 

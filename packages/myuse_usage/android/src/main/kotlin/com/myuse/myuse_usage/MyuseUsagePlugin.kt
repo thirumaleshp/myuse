@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -16,6 +18,9 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * The `myuse/usage` channel. A plugin (not MainActivity code) so it is
@@ -36,14 +41,21 @@ class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
     private lateinit var context: Context
     private var activity: Activity? = null
 
+    /** Runs the slow queries off the main thread, one at a time. */
+    private var executor: ExecutorService? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        executor = Executors.newSingleThreadExecutor()
         channel = MethodChannel(binding.binaryMessenger, "myuse/usage")
         channel.setMethodCallHandler(this)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        executor?.shutdown()
+        executor = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -69,14 +81,47 @@ class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
             "queryEvents" -> {
                 val startMs = (call.argument<Number>("startMs") ?: 0).toLong()
                 val endMs = (call.argument<Number>("endMs") ?: 0).toLong()
-                result.success(queryEvents(startMs, endMs))
+                inBackground(result) { queryEvents(startMs, endMs) }
             }
             "appLabels" -> {
                 val pkgs = call.argument<List<String>>("packages") ?: emptyList()
-                result.success(appLabels(pkgs))
+                inBackground(result) { appLabels(pkgs) }
             }
-            "excludedPackages" -> result.success(excludedPackages())
+            "excludedPackages" -> inBackground(result) { excludedPackages() }
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Runs [work] on [executor] and replies on the main thread, where
+     * MethodChannel results must be delivered.
+     */
+    private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
+        val ex = executor
+        if (ex == null) {
+            result.error("detached", "The usage plugin is detached", null)
+            return
+        }
+        try {
+            ex.execute {
+                var value: Any? = null
+                var failure: Exception? = null
+                try {
+                    value = work()
+                } catch (e: Exception) {
+                    failure = e
+                }
+                mainHandler.post {
+                    val f = failure
+                    if (f == null) {
+                        result.success(value)
+                    } else {
+                        result.error("usage_query_failed", f.message, null)
+                    }
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            result.error("detached", e.message, null)
         }
     }
 
