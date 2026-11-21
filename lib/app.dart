@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/log.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
 import 'home_widgets/widget_providers.dart';
@@ -185,8 +186,8 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
       final service = await ref.read(syncServiceProvider.future);
       await service.syncNow();
       if (mounted) ref.invalidate(dashboardDataProvider);
-    } catch (e) {
-      debugPrint('Sync failed: $e');
+    } catch (e, st) {
+      logError('Sync failed', e, st);
     }
     // Also after a failed sync: publish falls back to local totals offline.
     if (mounted) await publishWidgetsFromRef(ref);

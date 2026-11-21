@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/log.dart';
+import '../data/sync_errors.dart';
 import '../home_widgets/widget_providers.dart';
 import 'dashboard_data.dart';
 import 'device_detail_screen.dart';
@@ -28,9 +30,14 @@ Future<void> _syncAndReload(
   try {
     final service = await ref.read(syncServiceProvider.future);
     await service.syncNow();
-  } catch (_) {
+  } catch (e, st) {
+    logError('Sync failed', e, st);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Sync failed — showing last data')),
+      SnackBar(
+        content: Text(
+          'Sync failed: ${syncFailureReason(e)} — showing last data',
+        ),
+      ),
     );
   }
   // Not awaited: the widgets' own fetch shouldn't hold the spinner. Never
@@ -40,8 +47,9 @@ Future<void> _syncAndReload(
   if (awaitRange == null) return;
   try {
     await ref.read(dashboardDataProvider(awaitRange).future);
-  } catch (_) {
+  } catch (e, st) {
     // The error state is rendered by the provider's own consumers.
+    logError('Dashboard reload failed', e, st);
   }
 }
 

@@ -11,6 +11,7 @@ import 'package:workmanager/workmanager.dart';
 import 'app.dart';
 import 'background/android_worker.dart';
 import 'background/windows_shell.dart';
+import 'core/log.dart';
 import 'data/local_store.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
@@ -37,8 +38,8 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await _start(args);
-  } catch (e) {
-    debugPrint("Startup failed: $e");
+  } catch (e, st) {
+    logError('Startup failed', e, st);
     runApp(MissingConfigApp(message: "MyUse couldn't start: $e"));
     await _showWindowAfterFailure();
   }
@@ -152,7 +153,7 @@ Future<void> _syncCurrentSession(ProviderContainer container) async {
     final service = await container.read(syncServiceProvider.future);
     await service.syncNow();
     container.invalidate(dashboardDataProvider);
-  } catch (e) {
-    debugPrint('Background sync failed: $e');
+  } catch (e, st) {
+    logError('Background sync failed', e, st);
   }
 }

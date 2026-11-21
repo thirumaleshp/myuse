@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../core/log.dart';
 import '../data/local_store.dart';
 import '../data/session_refresh.dart';
 import '../data/sync_repository.dart';
@@ -52,8 +53,8 @@ void androidWorkerDispatcher() {
       );
       try {
         await service.syncNow();
-      } catch (e) {
-        debugPrint('Background sync failed: $e');
+      } catch (e, st) {
+        logError('Background sync failed', e, st);
       }
       // Also after a failed sync: publish falls back to local totals offline.
       // It never throws.
@@ -64,8 +65,8 @@ void androidWorkerDispatcher() {
         deviceId: deviceId,
         isSignedIn: () => client.auth.currentSession != null,
       );
-    } catch (e) {
-      debugPrint('Background sync failed: $e');
+    } catch (e, st) {
+      logError('Background sync failed', e, st);
     }
     return true;
   });

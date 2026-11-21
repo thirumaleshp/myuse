@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../core/day.dart';
+import '../core/log.dart';
 import '../data/local_store.dart';
 import '../ui/dashboard_data.dart';
 import 'widget_bridge.dart';
@@ -34,8 +35,8 @@ Future<void> publishSnapshot({
       final devices = await source.fetchDevices();
       final rows = await source.fetchRows(from, to);
       snapshot = WidgetSnapshot.build(devices: devices, rows: rows, now: t);
-    } catch (e) {
-      debugPrint('Widget fetch failed, using local totals: $e');
+    } catch (e, st) {
+      logError('Widget fetch failed, using local totals', e, st);
       snapshot = await _offlineSnapshot(bridge, store, deviceId, t);
     }
     if (snapshot == null) return;
@@ -45,8 +46,8 @@ Future<void> publishSnapshot({
     }
     await bridge.write(widgetSnapshotKey, jsonEncode(snapshot));
     await bridge.updateAll();
-  } catch (e) {
-    debugPrint('Widget publish failed: $e');
+  } catch (e, st) {
+    logError('Widget publish failed', e, st);
   }
 }
 

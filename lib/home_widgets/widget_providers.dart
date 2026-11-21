@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/log.dart';
 import '../ui/dashboard_data.dart';
 import '../ui/providers.dart';
 import 'widget_bridge.dart';
@@ -32,7 +32,8 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
     String? deviceId;
     try {
       deviceId = await ref.read(deviceIdProvider.future);
-    } catch (_) {
+    } catch (e, st) {
+      logError('Widget publish: no device id', e, st);
       deviceId = null;
     }
     // Reading through a disposed widget's ref throws; caught below.
@@ -43,7 +44,7 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
       deviceId: deviceId,
       isSignedIn: ref.read(isSignedInProvider),
     );
-  } catch (e) {
-    debugPrint('Widget publish failed: $e');
+  } catch (e, st) {
+    logError('Widget publish failed', e, st);
   }
 }

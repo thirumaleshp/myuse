@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/day.dart';
+import '../core/log.dart';
 import '../core/models.dart';
 import '../core/summary.dart';
 import '../data/sync_repository.dart';
@@ -142,8 +142,9 @@ final dashboardDataProvider = FutureProvider.autoDispose
         try {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_cacheKey(range), encodeCache(devices, rows));
-        } catch (_) {
+        } catch (e, st) {
           // Caching is best effort.
+          logError('Caching dashboard data failed', e, st);
         }
         return DashboardData(
           range: range,
@@ -153,7 +154,8 @@ final dashboardDataProvider = FutureProvider.autoDispose
           rows: rows,
           offline: false,
         );
-      } catch (_) {
+      } catch (e, st) {
+        logError('Dashboard fetch failed, trying the cache', e, st);
         final prefs = await SharedPreferences.getInstance();
         final cached = prefs.getString(_cacheKey(range));
         if (cached == null) rethrow;
@@ -199,8 +201,8 @@ Future<List<UsageRow>> _withLocalRows(
       }
     }
     return [...cached.where((r) => r.deviceId != deviceId), ...local];
-  } catch (e) {
-    debugPrint('Merging local rows failed: $e');
+  } catch (e, st) {
+    logError('Merging local rows failed', e, st);
     return cached;
   }
 }

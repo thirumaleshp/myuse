@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -250,12 +252,15 @@ class _FakeBridge implements WidgetBridge {
 }
 
 class _FailingSync implements SyncService {
+  final Object error;
   int calls = 0;
+
+  _FailingSync([Object? error]) : error = error ?? Exception('offline');
 
   @override
   Future<void> syncNow() async {
     calls++;
-    throw Exception('offline');
+    throw error;
   }
 
   @override
@@ -314,6 +319,21 @@ void _publishTests() {
     expect(sync.calls, 1);
     expect(bridge.writes, ['widget_snapshot']);
     expect(bridge.updates, 1);
+  });
+
+  testWidgets('a failed refresh names the reason in the snackbar', (
+    tester,
+  ) async {
+    await pumpWithBridge(
+      tester,
+      _FailingSync(const SocketException('Failed host lookup')),
+    );
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Sync failed: no network — showing last data'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('refresh does not publish off Android', (tester) async {
