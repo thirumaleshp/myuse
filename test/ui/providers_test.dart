@@ -4,6 +4,7 @@ import 'package:myuse/core/models.dart';
 import 'package:myuse/data/device_identity.dart';
 import 'package:myuse/data/local_store.dart';
 import 'package:myuse/data/sync_repository.dart';
+import 'package:myuse/data/sync_service.dart';
 import 'package:myuse/ui/providers.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -109,17 +110,46 @@ void main() {
       failSetup = true;
       hold();
       await expectLater(c.read(syncServiceProvider.future), throwsA(anything));
-      failSetup = false;
-      // This sync still sees the cached failure but resets the device id...
+      // A sync while still offline fails too...
       await expectLater(
         syncWithRecovery(c.read, c.invalidate),
         throwsA(anything),
       );
-      // ...so the next one starts over and succeeds.
+      // ...and whatever it left to re-run settles while still offline.
+      await expectLater(c.read(syncServiceProvider.future), throwsA(anything));
+      failSetup = false;
+      // The first sync once back online succeeds.
       await syncWithRecovery(c.read, c.invalidate);
-      expect(builds, 2);
       expect(repo.touches, 1);
+      expect((await c.read(syncServiceProvider.future)).deviceId, 'dev$builds');
     });
+
+    test(
+      'a failed sync service build is re-resolved for the next sync',
+      () async {
+        var failService = true;
+        final c = ProviderContainer(
+          overrides: [
+            deviceIdProvider.overrideWith((ref) => 'dev'),
+            syncServiceProvider.overrideWith((ref) async {
+              final deviceId = await ref.watch(deviceIdProvider.future);
+              if (failService) throw Exception('no store');
+              return SyncService(repo: repo, store: store, deviceId: deviceId);
+            }),
+          ],
+        );
+        addTearDown(c.dispose);
+        final sub = c.listen(syncServiceProvider, (_, _) {});
+        addTearDown(sub.close);
+        await expectLater(
+          c.read(syncServiceProvider.future),
+          throwsA(anything),
+        );
+        failService = false;
+        await syncWithRecovery(c.read, c.invalidate);
+        expect(repo.touches, 1);
+      },
+    );
 
     test('a stale device is re-resolved for the next sync', () async {
       hold();

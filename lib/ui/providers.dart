@@ -78,26 +78,32 @@ typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
 
 /// Runs one sync through [syncServiceProvider] and rethrows its error.
 ///
-/// When the sync failed because device setup failed (the provider holds an
-/// error) or because the stored device turned out to be stale, the device id
-/// is invalidated, and with it the sync service, so the next sync resolves
-/// it again instead of reusing the failure or the forgotten id.
+/// A device id or sync service still holding an earlier failure (device setup
+/// failed, say while offline) is invalidated first, so this sync resolves it
+/// again now instead of failing on the cached error. When the sync fails
+/// because the stored device turned out to be stale, the device id is
+/// invalidated, and with it the sync service, so the next sync registers a
+/// new device instead of reusing the forgotten id.
 ///
 /// Call it as `syncWithRecovery(ref.read, ref.invalidate)`.
 Future<void> syncWithRecovery(
   ProviderReader read,
   void Function(ProviderOrFamily provider) invalidate,
 ) async {
+  bool failed(AsyncValue<Object?> v) => v.hasError && !v.isLoading;
+  if (failed(read(deviceIdProvider))) {
+    debugPrint('Re-resolving the device id after an earlier failure');
+    invalidate(deviceIdProvider);
+  } else if (failed(read(syncServiceProvider))) {
+    debugPrint('Rebuilding the sync service after an earlier failure');
+    invalidate(syncServiceProvider);
+  }
   try {
     final service = await read(syncServiceProvider.future);
     await service.syncNow();
-  } catch (e) {
-    final device = read(deviceIdProvider);
-    final setupFailed = device.hasError && !device.isLoading;
-    if (setupFailed || e is StaleDeviceException) {
-      debugPrint('Re-resolving the device id after: $e');
-      invalidate(deviceIdProvider);
-    }
+  } on StaleDeviceException catch (e) {
+    debugPrint('Re-resolving the device id after: $e');
+    invalidate(deviceIdProvider);
     rethrow;
   }
 }
