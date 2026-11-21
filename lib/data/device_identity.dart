@@ -26,10 +26,35 @@ class DeviceIdentity {
     return newId;
   }
 
-  /// True for an upload error meaning the stored device row is gone (FK
-  /// violation) or no longer ours (RLS violation).
+  /// True for an upload error that by itself proves the stored device row is
+  /// gone: an FK violation (23503).
   static bool isStaleDeviceError(Object e) =>
-      e is PostgrestException && (e.code == '23503' || e.code == '42501');
+      e is PostgrestException && e.code == '23503';
+
+  /// True for an RLS violation (42501). An upload whose device row was deleted
+  /// gets this (the insert policy checks the device before the FK does), but
+  /// so does one sent without a valid session, so alone it proves nothing.
+  static bool _isRlsError(Object e) =>
+      e is PostgrestException && e.code == '42501';
+
+  /// Whether upload error [e] means the stored device is stale. An FK
+  /// violation always does. An RLS violation does only when [deviceVisible]
+  /// confirms the device row is no longer visible to this user; if that check
+  /// fails, the device is kept. Never throws.
+  static Future<bool> confirmStale(
+    Object e, {
+    required Future<bool> Function() deviceVisible,
+  }) async {
+    if (isStaleDeviceError(e)) return true;
+    if (!_isRlsError(e)) return false;
+    debugPrint('Upload denied by RLS ($e); checking the device row');
+    try {
+      return !await deviceVisible();
+    } catch (err) {
+      debugPrint('Device check failed ($err); keeping the device');
+      return false;
+    }
+  }
 
   /// Drops the stored device id so the next app start registers a new one.
   static Future<void> forget() async {
@@ -38,14 +63,29 @@ class DeviceIdentity {
     await prefs.remove(_userKey);
   }
 
-  /// Calls [forget] when [e] is a stale-device error. Never throws.
-  static Future<void> forgetIfStale(Object e) async {
-    if (!isStaleDeviceError(e)) return;
-    debugPrint('Stored device is stale ($e); it will re-register next start');
+  /// Calls [forget] when [confirmStale] says [e] means the stored device is
+  /// stale, and returns whether it did. Never throws.
+  static Future<bool> forgetIfStale(
+    Object e, {
+    required Future<bool> Function() deviceVisible,
+  }) async {
+    if (!await confirmStale(e, deviceVisible: deviceVisible)) return false;
+    debugPrint('Stored device is stale ($e); it will re-register');
     try {
       await forget();
     } catch (err) {
       debugPrint('Forgetting the stale device failed: $err');
     }
+    return true;
   }
+}
+
+/// Thrown by an upload whose stored device turned out to be stale; the id has
+/// been forgotten, so re-resolving the device id registers a new one.
+class StaleDeviceException implements Exception {
+  final Object cause;
+  const StaleDeviceException(this.cause);
+
+  @override
+  String toString() => 'StaleDeviceException: $cause';
 }

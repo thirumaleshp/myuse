@@ -66,9 +66,23 @@ class SyncRepository implements UsageUploader {
           .from('app_usage')
           .upsert(payload, onConflict: 'device_id,day,app_id');
     } on PostgrestException catch (e) {
-      await DeviceIdentity.forgetIfStale(e);
+      final forgot = await DeviceIdentity.forgetIfStale(
+        e,
+        deviceVisible: () => _deviceVisible(deviceId),
+      );
+      if (forgot) throw StaleDeviceException(e);
       rethrow;
     }
+  }
+
+  /// Whether this user can still see device [id] (RLS hides other users').
+  Future<bool> _deviceVisible(String id) async {
+    final row = await _c
+        .from('devices')
+        .select('id')
+        .eq('id', id)
+        .maybeSingle();
+    return row != null;
   }
 
   @override
