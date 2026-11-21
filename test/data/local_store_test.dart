@@ -50,6 +50,54 @@ void main() {
     expect(t, [const AppUsage(appId: 'slack', appName: 'Slack', seconds: 20)]);
   });
 
+  group('replaceDay change detection', () {
+    const slack = AppUsage(appId: 'slack', appName: 'Slack', seconds: 20);
+    const code = AppUsage(appId: 'code', appName: 'Code', seconds: 5);
+
+    test('a new day is a change and is marked dirty', () async {
+      expect(await store.replaceDay(day, [slack]), isTrue);
+      expect(await store.unsyncedDays(), [day]);
+    });
+
+    test('the same apps again change nothing and stay synced', () async {
+      await store.replaceDay(day, [slack, code]);
+      await store.markSynced(day);
+      // Same set in another order.
+      expect(await store.replaceDay(day, [code, slack]), isFalse);
+      expect(await store.unsyncedDays(), isEmpty);
+      expect(await store.dayTotals(day), [slack, code]);
+    });
+
+    test('different seconds, names or apps are a change', () async {
+      await store.replaceDay(day, [slack]);
+      await store.markSynced(day);
+      expect(
+        await store.replaceDay(day, [
+          const AppUsage(appId: 'slack', appName: 'Slack', seconds: 21),
+        ]),
+        isTrue,
+      );
+      await store.markSynced(day);
+      expect(
+        await store.replaceDay(day, [
+          const AppUsage(appId: 'slack', appName: 'Slack 2', seconds: 21),
+        ]),
+        isTrue,
+      );
+      await store.markSynced(day);
+      expect(await store.replaceDay(day, [slack, code]), isTrue);
+      await store.markSynced(day);
+      expect(await store.replaceDay(day, [code]), isTrue);
+      expect(await store.unsyncedDays(), [day]);
+      expect(await store.dayTotals(day), [code]);
+    });
+
+    test('an empty day replaced with nothing is no change', () async {
+      expect(await store.replaceDay(day, const []), isFalse);
+      expect(await store.unsyncedDays(), isEmpty);
+    });
+  });
+
   test('unsynced day stays unsynced until marked', () async {
     await store.addDeltas([d('chrome', 5)]);
     expect(await store.unsyncedDays(), [day]);

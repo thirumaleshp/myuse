@@ -46,7 +46,7 @@ class FlakyStore implements LocalStore {
   @override
   Future<void> addDeltas(List<DayAppDelta> d) => inner.addDeltas(d);
   @override
-  Future<void> replaceDay(DateTime day, List<AppUsage> a) =>
+  Future<bool> replaceDay(DateTime day, List<AppUsage> a) =>
       inner.replaceDay(day, a);
   @override
   Future<List<DateTime>> unsyncedDays() => inner.unsyncedDays();

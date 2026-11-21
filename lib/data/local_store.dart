@@ -88,9 +88,20 @@ class LocalStore {
     });
   }
 
-  Future<void> replaceDay(DateTime day, List<AppUsage> apps) async {
+  /// Makes [apps] the stored totals for [day] and flags it for sync. When
+  /// they equal what is stored (same app ids, names and seconds, in any
+  /// order) nothing is written and the dirty flag is left alone, so an
+  /// unchanged day is not uploaded again. Returns whether anything changed.
+  Future<bool> replaceDay(DateTime day, List<AppUsage> apps) async {
     final k = dayKey(day);
-    await _db.transaction((txn) async {
+    return _db.transaction((txn) async {
+      final existing = await txn.query(
+        'usage',
+        columns: ['app_id', 'app_name', 'seconds'],
+        where: 'day = ?',
+        whereArgs: [k],
+      );
+      if (_sameApps(existing, apps)) return false;
       await txn.delete('usage', where: 'day = ?', whereArgs: [k]);
       for (final a in apps) {
         await txn.insert('usage', {
@@ -101,7 +112,23 @@ class LocalStore {
         });
       }
       await txn.rawInsert(markDirtySql, [k]);
+      return true;
     });
+  }
+
+  static bool _sameApps(List<Map<String, Object?>> rows, List<AppUsage> apps) {
+    if (rows.length != apps.length) return false;
+    final stored = {
+      for (final r in rows) r['app_id']: (r['app_name'], r['seconds']),
+    };
+    if (stored.length != apps.length ||
+        apps.map((a) => a.appId).toSet().length != apps.length) {
+      return false;
+    }
+    for (final a in apps) {
+      if (stored[a.appId] != (a.appName, a.seconds)) return false;
+    }
+    return true;
   }
 
   Future<List<AppUsage>> dayTotals(DateTime day) async {
