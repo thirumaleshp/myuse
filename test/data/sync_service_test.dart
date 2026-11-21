@@ -53,9 +53,12 @@ class FlakyStore implements LocalStore {
     DateTime day,
     List<AppUsage> a, {
     bool neverShrink = false,
-  }) => inner.replaceDay(day, a, neverShrink: neverShrink);
+    bool complete = false,
+  }) => inner.replaceDay(day, a, neverShrink: neverShrink, complete: complete);
   @override
   Future<Set<DateTime>> collectedDays() => inner.collectedDays();
+  @override
+  Future<Set<DateTime>> completeDays() => inner.completeDays();
   @override
   Future<List<DateTime>> unsyncedDays() => inner.unsyncedDays();
   @override

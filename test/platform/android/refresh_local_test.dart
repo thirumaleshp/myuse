@@ -87,11 +87,14 @@ void main() {
     final days = lastDays(7);
     await androidRefreshLocal(store, FakeCollector(true), days: 7)();
     await syncAll();
-    // Simulate a day that has no record at all (e.g. after clearAll).
+    // Simulate days that have no record at all (e.g. after clearAll), except
+    // days[4], collected after it ended.
     await store.clearAll();
-    await store.replaceDay(days[4], const [
-      AppUsage(appId: 'a', appName: 'A', seconds: 10),
-    ]);
+    await store.replaceDay(
+      days[4],
+      const [AppUsage(appId: 'a', appName: 'A', seconds: 10)],
+      complete: true,
+    );
     await syncAll();
     final c = FakeCollector(true);
     await androidRefreshLocal(store, c, days: 7)();
@@ -111,42 +114,88 @@ void main() {
     expect(c.collected, lastDays(2));
   });
 
-  test('an older day not uploaded yet is collected again', () async {
-    // Collected mid-day while offline, then not opened for days: the tail
-    // of that day is still missing and it never reached the server.
+  test('a complete older day not uploaded yet is left to the upload', () async {
+    // Collected after it ended, so there is nothing more to collect; the
+    // sync uploads what is stored.
     final days = lastDays(7);
     await androidRefreshLocal(store, FakeCollector(true), days: 7)();
     await syncAll();
     await store.markDirty(days[3]);
     final c = FakeCollector(true);
     await androidRefreshLocal(store, c, days: 7)();
-    expect(c.collected, [days[0], days[1], days[3]]);
+    expect(c.collected, lastDays(2));
+    expect(await store.unsyncedDays(), contains(days[3]));
   });
 
-  test('an older day never shrinks', () async {
-    final days = lastDays(7);
-    final first = FakeCollector(true)..seconds[days[3]] = 500;
-    await androidRefreshLocal(store, first, days: 7)();
-    // Android trimmed the start of that day's events.
-    final again = FakeCollector(true)..seconds[days[3]] = 200;
-    await androidRefreshLocal(store, again, days: 7)();
-    expect(again.collected, contains(days[3]));
-    expect((await store.dayTotals(days[3])).single.seconds, 500);
-  });
+  group('complete days', () {
+    // A fixed clock, so these don't depend on when the test runs.
+    final x = DateTime(2026, 11, 10);
+    DateTime dayAt(int offset) => DateTime(x.year, x.month, x.day + offset);
+    DateTime Function() clock(int offset, int hour) =>
+        () => DateTime(x.year, x.month, x.day + offset, hour);
 
-  test('an older day can grow', () async {
-    final days = lastDays(7);
-    await androidRefreshLocal(
-      store,
-      FakeCollector(true)..seconds[days[3]] = 200,
-      days: 7,
-    )();
-    await androidRefreshLocal(
-      store,
-      FakeCollector(true)..seconds[days[3]] = 500,
-      days: 7,
-    )();
-    expect((await store.dayTotals(days[3])).single.seconds, 500);
+    test('every day before today is marked complete', () async {
+      await androidRefreshLocal(
+        store,
+        FakeCollector(true),
+        days: 7,
+        now: clock(0, 12),
+      )();
+      expect(await store.completeDays(), {
+        for (var i = 1; i < 7; i++) dayAt(-i),
+      });
+    });
+
+    test('a day collected as today is collected again and grows', () async {
+      // Collected at noon on x, then the phone is off all of the next day,
+      // so x was never collected after it ended.
+      await androidRefreshLocal(
+        store,
+        FakeCollector(true)..seconds[x] = 100,
+        days: 7,
+        now: clock(0, 12),
+      )();
+      await syncAll();
+
+      final later = FakeCollector(true)..seconds[x] = 300;
+      await androidRefreshLocal(store, later, days: 7, now: clock(2, 9))();
+      expect(later.collected, [dayAt(2), dayAt(1), x]);
+      expect((await store.dayTotals(x)).single.seconds, 300);
+      expect(await store.unsyncedDays(), contains(x));
+      expect(await store.completeDays(), contains(x));
+
+      final again = FakeCollector(true);
+      await androidRefreshLocal(store, again, days: 7, now: clock(2, 10))();
+      expect(again.collected, [dayAt(2), dayAt(1)]);
+    });
+
+    test('an incomplete older day still never shrinks', () async {
+      await androidRefreshLocal(
+        store,
+        FakeCollector(true)..seconds[x] = 300,
+        days: 7,
+        now: clock(0, 12),
+      )();
+      // Android trimmed the start of x's events.
+      final later = FakeCollector(true)..seconds[x] = 200;
+      await androidRefreshLocal(store, later, days: 7, now: clock(2, 9))();
+      expect(later.collected, contains(x));
+      expect((await store.dayTotals(x)).single.seconds, 300);
+      // Kept as is, but complete: collecting it again would not help.
+      expect(await store.completeDays(), contains(x));
+    });
+
+    test('an incomplete day older than the range is left alone', () async {
+      await androidRefreshLocal(
+        store,
+        FakeCollector(true),
+        days: 7,
+        now: clock(0, 12),
+      )();
+      final c = FakeCollector(true);
+      await androidRefreshLocal(store, c, days: 7, now: clock(7, 12))();
+      expect(c.collected, [for (var i = 0; i < 7; i++) dayAt(7 - i)]);
+    });
   });
 
   test('today and yesterday always take the fresh numbers', () async {

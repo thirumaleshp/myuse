@@ -171,6 +171,110 @@ void main() {
     expect(await store.collectedDays(), {d1, day});
   });
 
+  group('complete flag', () {
+    const slack = AppUsage(appId: 'slack', appName: 'Slack', seconds: 20);
+    const big = AppUsage(appId: 'a', appName: 'A', seconds: 50);
+    const small = AppUsage(appId: 'b', appName: 'B', seconds: 20);
+
+    test('a day is not complete unless replaceDay says so', () async {
+      await store.replaceDay(day, [slack]);
+      expect(await store.completeDays(), isEmpty);
+      await store.replaceDay(DateTime(2026, 11, 16), [slack], complete: true);
+      expect(await store.completeDays(), {DateTime(2026, 11, 16)});
+    });
+
+    test('is set even when the totals are unchanged', () async {
+      await store.replaceDay(day, [slack]);
+      await store.markSynced(day);
+      expect(await store.replaceDay(day, [slack], complete: true), isFalse);
+      expect(await store.completeDays(), {day});
+      expect(await store.unsyncedDays(), isEmpty);
+    });
+
+    test('is set for an empty day', () async {
+      expect(await store.replaceDay(day, const [], complete: true), isFalse);
+      expect(await store.completeDays(), {day});
+    });
+
+    test('is set when neverShrink keeps the stored day', () async {
+      await store.replaceDay(day, [big]);
+      expect(
+        await store.replaceDay(day, [small], neverShrink: true, complete: true),
+        isFalse,
+      );
+      expect(await store.completeDays(), {day});
+      expect(await store.dayTotals(day), [big]);
+    });
+
+    test('follows the latest collection', () async {
+      await store.replaceDay(day, [slack], complete: true);
+      await store.replaceDay(day, [slack]);
+      expect(await store.completeDays(), isEmpty);
+    });
+
+    test('survives markSynced and markDirty', () async {
+      await store.replaceDay(day, [small], complete: true);
+      await store.markSynced(day);
+      expect(await store.completeDays(), {day});
+      await store.markDirty(day);
+      expect(await store.unsyncedDays(), [day]);
+      expect(await store.completeDays(), {day});
+    });
+
+    test('is cleared by clearAll', () async {
+      await store.replaceDay(day, [slack], complete: true);
+      await store.clearAll();
+      expect(await store.completeDays(), isEmpty);
+    });
+
+    test('a version 2 database is upgraded in place', () async {
+      final dir = await Directory.systemTemp.createTemp('myuse_v2');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = p.join(dir.path, 'myuse.db');
+      final v2 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 2,
+          onCreate: (db, _) async {
+            await db.execute(
+              'CREATE TABLE usage(day TEXT, app_id TEXT, app_name TEXT, '
+              'seconds INTEGER, PRIMARY KEY(day, app_id))',
+            );
+            await db.execute(
+              'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER)',
+            );
+            await db.execute(
+              'CREATE TABLE dash_cache(user_id TEXT PRIMARY KEY, json TEXT)',
+            );
+          },
+        ),
+      );
+      await v2.insert('usage', {
+        'day': '2026-11-17',
+        'app_id': 'a',
+        'app_name': 'A',
+        'seconds': 9,
+      });
+      await v2.insert('day_state', {'day': '2026-11-17', 'dirty': 0});
+      await v2.insert('day_state', {'day': '2026-11-16', 'dirty': 1});
+      await v2.insert('dash_cache', {'user_id': 'u1', 'json': '{}'});
+      await v2.close();
+
+      final upgraded = await LocalStore.open(path: path);
+      addTearDown(upgraded.close);
+      expect(await upgraded.dayTotals(day), [
+        const AppUsage(appId: 'a', appName: 'A', seconds: 9),
+      ]);
+      expect(await upgraded.collectedDays(), {day, DateTime(2026, 11, 16)});
+      expect(await upgraded.unsyncedDays(), [DateTime(2026, 11, 16)]);
+      expect(await upgraded.readDashCache('u1'), '{}');
+      // Days collected before the upgrade are not known to be complete.
+      expect(await upgraded.completeDays(), isEmpty);
+      await upgraded.replaceDay(day, [slack], complete: true);
+      expect(await upgraded.completeDays(), {day});
+    });
+  });
+
   group('dashboard cache', () {
     test('is kept per user', () async {
       expect(await store.readDashCache('u1'), isNull);

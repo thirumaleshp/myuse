@@ -126,22 +126,24 @@ class AndroidCollector {
 ///
 /// Today and yesterday are re-collected every time. An older day within the
 /// last [days] (the worker uses 2, app open and resume 7, since Android keeps
-/// about a week of events) is collected only when it has never been, or when
-/// it still hasn't been uploaded (collected mid-day while offline, so its tail
-/// is missing). Android trims old events, so an older day never shrinks.
+/// about a week of events) is collected only when it isn't complete: never
+/// collected, or last collected before it ended (while it was today, with no
+/// refresh the day after), so its tail is missing. Android trims old events,
+/// so an older day never shrinks. [now] is injectable for tests.
 Future<void> Function() androidRefreshLocal(
   LocalStore store,
   AndroidCollector collector, {
   required int days,
+  DateTime Function() now = DateTime.now,
 }) => () async {
   if (!await collector.hasPermission()) return;
-  final today = dayOf(DateTime.now());
-  final collected = await store.collectedDays();
-  final unsynced = (await store.unsyncedDays()).toSet();
+  final today = dayOf(now());
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  final complete = await store.completeDays();
   final wanted = [
     for (var i = 0; i < days; i++)
       if (DateTime(today.year, today.month, today.day - i) case final day
-          when i < 2 || !collected.contains(day) || unsynced.contains(day))
+          when i < 2 || !complete.contains(day))
         day,
   ];
   final usage = await collector.collectDays(wanted);
@@ -149,9 +151,10 @@ Future<void> Function() androidRefreshLocal(
     await store.replaceDay(
       day,
       usage[day] ?? const [],
-      neverShrink: day.isBefore(
-        DateTime(today.year, today.month, today.day - 1),
-      ),
+      neverShrink: day.isBefore(yesterday),
+      // Collected after it ended: [today] was read before collecting, so the
+      // collector's window for an earlier day reached its next midnight.
+      complete: day.isBefore(today),
     );
   }
 };

@@ -10,9 +10,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
 import '../core/day.dart';
 import '../core/models.dart';
 
-/// On-device per-day, per-app usage totals plus a per-day dirty flag that
-/// tracks which days still need syncing, and the last dashboard fetch per
-/// user (shown offline).
+/// On-device per-day, per-app usage totals plus per-day flags (dirty: still
+/// needs syncing; complete: collected after the day ended), and the last
+/// dashboard fetch per user (shown offline).
 class LocalStore {
   final Database _db;
   LocalStore._(this._db);
@@ -29,20 +29,16 @@ class LocalStore {
     final db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         singleInstance: false,
         onCreate: (db, _) async {
-          await db.execute(
-            'CREATE TABLE usage(day TEXT, app_id TEXT, app_name TEXT, '
-            'seconds INTEGER, PRIMARY KEY(day, app_id))',
-          );
-          await db.execute(
-            'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER)',
-          );
+          await db.execute(_createUsageSql);
+          await db.execute(_createDayStateSql);
           await db.execute(_createDashCacheSql);
         },
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) await db.execute(_createDashCacheSql);
+          if (oldVersion < 3) await db.execute(_addCompleteSql);
         },
       ),
     );
@@ -51,8 +47,18 @@ class LocalStore {
 
   Future<void> close() => _db.close();
 
-  /// Version 2: the last dashboard fetch per user, as JSON. Android-reachable,
-  /// so only SQL that SQLite 3.8 understands (no UPSERT).
+  // The schema and every statement below except addDeltas' run on Android,
+  // where minSdk 24 ships SQLite 3.9-3.22: only SQL that SQLite 3.8
+  // understands (no UPSERT).
+
+  static const _createUsageSql =
+      'CREATE TABLE usage(day TEXT, app_id TEXT, app_name TEXT, '
+      'seconds INTEGER, PRIMARY KEY(day, app_id))';
+  static const _createDayStateSql =
+      'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER, '
+      'complete INTEGER DEFAULT 0)';
+
+  /// Version 2: the last dashboard fetch per user, as JSON.
   static const _createDashCacheSql =
       'CREATE TABLE IF NOT EXISTS dash_cache(user_id TEXT PRIMARY KEY, json TEXT)';
   static const _writeDashCacheSql =
@@ -60,6 +66,11 @@ class LocalStore {
 
   @visibleForTesting
   static const dashCacheSql = [_createDashCacheSql, _writeDashCacheSql];
+
+  /// Version 3: whether a day was last collected after it ended (see
+  /// [replaceDay]). Days from before the upgrade read as not complete.
+  static const _addCompleteSql =
+      'ALTER TABLE day_state ADD COLUMN complete INTEGER DEFAULT 0';
 
   /// An absolute path that doesn't depend on the working directory. Android
   /// keeps sqflite's default (the app's databases dir). Elsewhere FFI's
@@ -74,17 +85,20 @@ class LocalStore {
     return p.join(dir.path, 'myuse.db');
   }
 
-  /// Runs on Android (replaceDay, markDirty), where minSdk 24 ships SQLite
-  /// 3.9-3.22, so no UPSERT. Replacing the row is equivalent: day_state has
-  /// no other columns.
-  @visibleForTesting
-  static const markDirtySql =
-      'INSERT OR REPLACE INTO day_state(day, dirty) VALUES(?, 1)';
-
-  /// Records [day] as collected without touching an existing dirty flag.
-  /// Android-reachable, so INSERT OR IGNORE rather than UPSERT.
+  /// Gives a day its day_state row if missing, leaving an existing one (and
+  /// its flags) alone. Paired with the updates below instead of an UPSERT.
   static const _ensureDayStateSql =
       'INSERT OR IGNORE INTO day_state(day, dirty) VALUES(?, 0)';
+
+  /// Run after [_ensureDayStateSql]. An update, not INSERT OR REPLACE, so
+  /// the complete flag is kept.
+  @visibleForTesting
+  static const markDirtySql = 'UPDATE day_state SET dirty = 1 WHERE day = ?';
+
+  /// Args: flag, day, flag. Matches no row when the flag is already set, so
+  /// an unchanged day is not written.
+  static const _setCompleteSql =
+      'UPDATE day_state SET complete = ? WHERE day = ? AND complete IS NOT ?';
 
   /// Adds every delta's seconds (duplicates included) atomically.
   ///
@@ -104,7 +118,8 @@ class LocalStore {
           'app_name = excluded.app_name',
           [k, d.appId, d.appName, d.seconds],
         );
-        batch.rawInsert(markDirtySql, [k]);
+        batch.rawInsert(_ensureDayStateSql, [k]);
+        batch.rawUpdate(markDirtySql, [k]);
       }
       await batch.commit(noResult: true);
     });
@@ -112,28 +127,32 @@ class LocalStore {
 
   /// Makes [apps] the stored totals for [day] and flags it for sync. When
   /// they equal what is stored (same app ids, names and seconds, in any
-  /// order) nothing is written and the dirty flag is left alone, so an
-  /// unchanged day is not uploaded again (it is still recorded as collected:
-  /// a day with no usage has no rows to show it). With [neverShrink], a total
-  /// below the stored one is ignored too (Android trims old events, so an old
-  /// day re-collected late can come back partial). Returns whether it changed.
+  /// order) the totals are not rewritten and the dirty flag is left alone, so
+  /// an unchanged day is not uploaded again. With [neverShrink], a total below
+  /// the stored one is ignored too (Android trims old events, so an old day
+  /// re-collected late can come back partial). Returns whether it changed.
+  ///
+  /// Either way the day is recorded as collected (a day with no usage has
+  /// no rows to show it) and as [complete] or not: whether [apps] was
+  /// collected after the day ended, so none of it can still be missing.
   Future<bool> replaceDay(
     DateTime day,
     List<AppUsage> apps, {
     bool neverShrink = false,
+    bool complete = false,
   }) async {
     final k = dayKey(day);
+    final flag = complete ? 1 : 0;
     return _db.transaction((txn) async {
+      await txn.rawInsert(_ensureDayStateSql, [k]);
+      await txn.rawUpdate(_setCompleteSql, [flag, k, flag]);
       final existing = await txn.query(
         'usage',
         columns: ['app_id', 'app_name', 'seconds'],
         where: 'day = ?',
         whereArgs: [k],
       );
-      if (_sameApps(existing, apps)) {
-        await txn.rawInsert(_ensureDayStateSql, [k]);
-        return false;
-      }
+      if (_sameApps(existing, apps)) return false;
       if (neverShrink) {
         final stored = existing.fold<int>(
           0,
@@ -151,7 +170,7 @@ class LocalStore {
           'seconds': a.seconds,
         });
       }
-      await txn.rawInsert(markDirtySql, [k]);
+      await txn.rawUpdate(markDirtySql, [k]);
       return true;
     });
   }
@@ -204,9 +223,23 @@ class LocalStore {
     return {for (final r in rows) parseDayKey(r['day'] as String)};
   }
 
+  /// Every day last collected after it ended (see [replaceDay]).
+  Future<Set<DateTime>> completeDays() async {
+    final rows = await _db.query(
+      'day_state',
+      columns: ['day'],
+      where: 'complete = 1',
+    );
+    return {for (final r in rows) parseDayKey(r['day'] as String)};
+  }
+
   /// Flags [day] as needing sync again.
   Future<void> markDirty(DateTime day) async {
-    await _db.rawInsert(markDirtySql, [dayKey(day)]);
+    final k = dayKey(day);
+    await _db.transaction((txn) async {
+      await txn.rawInsert(_ensureDayStateSql, [k]);
+      await txn.rawUpdate(markDirtySql, [k]);
+    });
   }
 
   /// The dashboard JSON last cached for [userId], or null.
