@@ -134,7 +134,7 @@ void main() {
     test('the same user re-registering keeps local data', () async {
       await ensure();
       await track(5);
-      await DeviceIdentity.forget();
+      await DeviceIdentity.forget(staleId: 'id1');
       expect(await ensure(), 'id2');
       expect(await store.dayTotals(day), hasLength(1));
     });
@@ -142,7 +142,7 @@ void main() {
     test('a forgotten device still detects the next user', () async {
       await ensure();
       await track(5);
-      await DeviceIdentity.forget();
+      await DeviceIdentity.forget(staleId: 'id1');
       repo.currentUserId = 'u2';
       await ensure();
       expect(await store.dayTotals(day), isEmpty);
@@ -242,6 +242,7 @@ void main() {
     });
     final forgot = await DeviceIdentity.forgetIfStale(
       _rls,
+      deviceId: 'dev',
       deviceVisible: () async => true,
     );
     expect(forgot, isFalse);
@@ -256,11 +257,31 @@ void main() {
     });
     final forgot = await DeviceIdentity.forgetIfStale(
       _fk,
+      deviceId: 'dev',
       deviceVisible: () async => true,
     );
     expect(forgot, isTrue);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('device_id'), isNull);
+  });
+
+  test('forgetIfStale never forgets a newer device id', () async {
+    // The next user signed in and confirmed their device before the previous
+    // account's sign-out sync failed late on its old device.
+    SharedPreferences.setMockInitialValues({
+      'device_id': 'new',
+      'device_user': 'u2',
+    });
+    final forgot = await DeviceIdentity.forgetIfStale(
+      _rls,
+      deviceId: 'old',
+      deviceVisible: () async => false,
+    );
+    // The old device is still reported stale, so its service is rebuilt...
+    expect(forgot, isTrue);
+    // ...but the new user's device id is kept.
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('device_id'), 'new');
   });
 
   test('forget clears the device id but keeps whose data is local', () async {
@@ -269,10 +290,20 @@ void main() {
       'device_user': 'usr',
       'other': 'kept',
     });
-    await DeviceIdentity.forget();
+    await DeviceIdentity.forget(staleId: 'dev');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('device_id'), isNull);
     expect(prefs.getString('device_user'), 'usr');
     expect(prefs.getString('other'), 'kept');
+  });
+
+  test('forget keeps a device id other than the stale one', () async {
+    SharedPreferences.setMockInitialValues({
+      'device_id': 'new',
+      'device_user': 'u2',
+    });
+    await DeviceIdentity.forget(staleId: 'old');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('device_id'), 'new');
   });
 }

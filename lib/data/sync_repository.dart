@@ -100,6 +100,7 @@ class SyncRepository implements UsageUploader, DeviceRegistrar {
     } on PostgrestException catch (e) {
       final forgot = await DeviceIdentity.forgetIfStale(
         e,
+        deviceId: deviceId,
         deviceVisible: () => _deviceVisible(deviceId),
       );
       if (forgot) throw StaleDeviceException(e);

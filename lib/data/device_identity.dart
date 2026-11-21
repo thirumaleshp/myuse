@@ -103,24 +103,30 @@ class DeviceIdentity {
     }
   }
 
-  /// Drops the stored device id so the next [ensure] registers a new one. The
-  /// user is kept: it records whose data the local store holds, so a
-  /// different user signing in next still clears it.
-  static Future<void> forget() async {
+  /// Drops the stored device id so the next [ensure] registers a new one, but
+  /// only while it still is [staleId]. A late failure of an upload sent as an
+  /// older device (say the previous account's sign-out sync, which a timeout
+  /// doesn't cancel) must not drop the id confirmed since. The user is kept:
+  /// it records whose data the local store holds, so a different user
+  /// signing in next still clears it.
+  static Future<void> forget({required String staleId}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(_idKey) != staleId) return;
     await prefs.remove(_idKey);
   }
 
-  /// Calls [forget] when [confirmStale] says [e] means the stored device is
-  /// stale, and returns whether it did. Never throws.
+  /// Calls [forget] for [deviceId], the device the failed upload was sent as,
+  /// when [confirmStale] says [e] means that device is stale, and returns
+  /// whether it is. Never throws.
   static Future<bool> forgetIfStale(
     Object e, {
+    required String deviceId,
     required Future<bool> Function() deviceVisible,
   }) async {
     if (!await confirmStale(e, deviceVisible: deviceVisible)) return false;
-    debugPrint('Stored device is stale ($e); it will re-register');
+    debugPrint('Device $deviceId is stale ($e); it will re-register');
     try {
-      await forget();
+      await forget(staleId: deviceId);
     } catch (err) {
       debugPrint('Forgetting the stale device failed: $err');
     }
@@ -128,8 +134,9 @@ class DeviceIdentity {
   }
 }
 
-/// Thrown by an upload whose stored device turned out to be stale; the id has
-/// been forgotten, so re-resolving the device id registers a new one.
+/// Thrown by an upload whose device turned out to be stale; its id has been
+/// forgotten (unless a newer one was stored meanwhile), so re-resolving the
+/// device id registers a new one or picks up the newer one.
 class StaleDeviceException implements Exception {
   final Object cause;
   const StaleDeviceException(this.cause);

@@ -3,19 +3,24 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:myuse/core/models.dart';
+import 'package:myuse/data/device_identity.dart';
 import 'package:myuse/data/sync_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Records every request and answers each with an empty JSON list.
+/// Records every request and answers each with [status] and [body] (by
+/// default 200 and an empty JSON list).
 class RecordingHttp extends http.BaseClient {
   final requests = <http.BaseRequest>[];
+  int status = 200;
+  Object body = const [];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     return http.StreamedResponse(
-      Stream.value(utf8.encode('[]')),
-      200,
+      Stream.value(utf8.encode(jsonEncode(body))),
+      status,
       headers: {'content-type': 'application/json'},
       request: request,
     );
@@ -29,6 +34,30 @@ String _jwt() {
   final exp = DateTime.now().add(const Duration(hours: 1));
   return '${b64({'alg': 'HS256'})}.'
       '${b64({'exp': exp.millisecondsSinceEpoch ~/ 1000, 'sub': 'usr'})}.sig';
+}
+
+/// A repository signed in as `usr` whose requests go to [recorder].
+Future<SyncRepository> _recordedRepo(RecordingHttp recorder) async {
+  final client = SupabaseClient(
+    'https://abcd.supabase.co',
+    'anon',
+    httpClient: recorder,
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+  );
+  final session = Session(
+    accessToken: _jwt(),
+    refreshToken: 'r',
+    tokenType: 'bearer',
+    user: const User(
+      id: 'usr',
+      appMetadata: {},
+      userMetadata: {},
+      aud: 'authenticated',
+      createdAt: '2026-01-01T00:00:00Z',
+    ),
+  );
+  await client.auth.setInitialSession(jsonEncode(session.toJson()));
+  return SyncRepository(client);
 }
 
 void main() {
@@ -66,26 +95,7 @@ void main() {
 
     setUp(() async {
       recorder = RecordingHttp();
-      final client = SupabaseClient(
-        'https://abcd.supabase.co',
-        'anon',
-        httpClient: recorder,
-        authOptions: const AuthClientOptions(autoRefreshToken: false),
-      );
-      final session = Session(
-        accessToken: _jwt(),
-        refreshToken: 'r',
-        tokenType: 'bearer',
-        user: const User(
-          id: 'usr',
-          appMetadata: {},
-          userMetadata: {},
-          aud: 'authenticated',
-          createdAt: '2026-01-01T00:00:00Z',
-        ),
-      );
-      await client.auth.setInitialSession(jsonEncode(session.toJson()));
-      repo = SyncRepository(client);
+      repo = await _recordedRepo(recorder);
     });
 
     List<http.BaseRequest> to(String method) => [
@@ -126,6 +136,44 @@ void main() {
       expect(to('DELETE'), isEmpty);
       await repo.upsertDay('dev', day, const []);
       expect(recorder.requests, hasLength(1));
+    });
+
+    group('an FK violation', () {
+      const apps = [AppUsage(appId: 'a', appName: 'A', seconds: 5)];
+
+      setUp(() {
+        recorder
+          ..status = 409
+          ..body = {'code': '23503', 'message': 'fk', 'details': null};
+      });
+
+      test('forgets the stored device it was uploaded as', () async {
+        SharedPreferences.setMockInitialValues({
+          'device_id': 'dev',
+          'device_user': 'usr',
+        });
+        await expectLater(
+          repo.upsertDay('dev', day, apps),
+          throwsA(isA<StaleDeviceException>()),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('device_id'), isNull);
+      });
+
+      test('keeps a newer stored device', () async {
+        // A late failure of the previous account's sign-out sync, after the
+        // next user confirmed their own device.
+        SharedPreferences.setMockInitialValues({
+          'device_id': 'new',
+          'device_user': 'u2',
+        });
+        await expectLater(
+          repo.upsertDay('old', day, apps),
+          throwsA(isA<StaleDeviceException>()),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('device_id'), 'new');
+      });
     });
   });
 
