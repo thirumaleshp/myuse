@@ -79,7 +79,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       final id = await ref.read(deviceIdProvider.future);
       await ref.read(syncRepositoryProvider).renameDevice(id, name);
-      ref.invalidate(dashboardDataProvider);
+      ref.invalidate(weekDataProvider);
       messenger.showSnackBar(const SnackBar(content: Text('Device renamed')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Rename failed: $e')));

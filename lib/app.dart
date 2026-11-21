@@ -158,10 +158,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     adopt: () => adoptPersistedSession(_supabaseUrl),
     startAutoRefresh: _auth.startAutoRefresh,
     sync: () async {
-      if (!mounted) return;
-      // Show other devices' latest data even if this device's sync fails.
-      ref.invalidate(dashboardDataProvider);
-      await _sync();
+      if (mounted) await _sync();
     },
   );
 
@@ -184,12 +181,15 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
   Future<void> _sync() async {
     try {
       await syncWithRecovery(ref.read, ref.invalidate);
-      if (mounted) ref.invalidate(dashboardDataProvider);
     } catch (e, st) {
       logError('Sync failed', e, st);
     }
-    // Also after a failed sync: publish falls back to local totals offline.
-    if (mounted) await publishWidgetsFromRef(ref);
+    if (!mounted) return;
+    // Reloaded once per attempt, after a failed sync too: other devices'
+    // data may still be newer than what is shown.
+    ref.invalidate(weekDataProvider);
+    // Builds from that reload; offline it falls back to local totals.
+    await publishWidgetsFromRef(ref);
   }
 
   @override

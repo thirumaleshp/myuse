@@ -56,6 +56,40 @@ void main() {
     });
   });
 
+  group('Throttle', () {
+    late DateTime t;
+    late Throttle throttle;
+
+    setUp(() {
+      t = DateTime(2026, 11, 17, 12);
+      throttle = Throttle(const Duration(seconds: 60), now: () => t);
+    });
+
+    test('runs at most once per interval', () {
+      expect(throttle.tryAcquire(), isTrue);
+      t = t.add(const Duration(seconds: 30));
+      expect(throttle.tryAcquire(), isFalse);
+      t = t.add(const Duration(seconds: 29));
+      expect(throttle.tryAcquire(), isFalse);
+      t = t.add(const Duration(seconds: 1));
+      expect(throttle.tryAcquire(), isTrue);
+    });
+
+    test('force always runs and restarts the interval', () {
+      expect(throttle.tryAcquire(), isTrue);
+      t = t.add(const Duration(seconds: 10));
+      expect(throttle.tryAcquire(force: true), isTrue);
+      t = t.add(const Duration(seconds: 55));
+      expect(throttle.tryAcquire(), isFalse);
+    });
+
+    test('a clock set backwards does not block it', () {
+      expect(throttle.tryAcquire(), isTrue);
+      t = t.subtract(const Duration(hours: 2));
+      expect(throttle.tryAcquire(), isTrue);
+    });
+  });
+
   test('stopTracker throwing still runs sync and teardown', () async {
     final log = <String>[];
     await quitSequence(

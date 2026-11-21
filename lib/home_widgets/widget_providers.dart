@@ -36,6 +36,15 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
       logError('Widget publish: no device id', e, st);
       deviceId = null;
     }
+    // The dashboard's (possibly just reloaded) data, so the snapshot doesn't
+    // fetch the same rows again. If it is offline or missing, publishSnapshot
+    // tries its own fetch and then falls back to local totals.
+    WeekData? week;
+    try {
+      week = await ref.read(weekDataProvider.future);
+    } catch (e, st) {
+      logError('Widget publish: no dashboard data', e, st);
+    }
     // Reading through a disposed widget's ref throws; caught below.
     await publishSnapshot(
       bridge: ref.read(widgetBridgeProvider),
@@ -43,6 +52,7 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
       store: ref.read(localStoreProvider),
       deviceId: deviceId,
       isSignedIn: ref.read(isSignedInProvider),
+      week: week,
     );
   } catch (e, st) {
     logError('Widget publish failed', e, st);

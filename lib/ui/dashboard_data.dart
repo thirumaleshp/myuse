@@ -72,6 +72,43 @@ class DashboardData {
   DashboardSummary get summary => summarize(rows, devices, from: from, to: to);
 }
 
+/// Devices and the last 7 days of rows, fetched once and shared by both
+/// dashboard ranges and the widget snapshot.
+class WeekData {
+  /// The inclusive range: 6 days ago through [to] (today when fetched).
+  final DateTime from;
+  final DateTime to;
+  final List<DeviceInfo> devices;
+  final List<UsageRow> rows;
+
+  /// True when the cloud fetch failed and cached data is shown.
+  final bool offline;
+
+  const WeekData({
+    required this.from,
+    required this.to,
+    required this.devices,
+    required this.rows,
+    required this.offline,
+  });
+
+  /// The dashboard view of [range]: the whole week, or its last day.
+  DashboardData forRange(DashRange range) {
+    final start = range == DashRange.week ? from : to;
+    return DashboardData(
+      range: range,
+      from: start,
+      to: to,
+      devices: devices,
+      rows: [
+        for (final r in rows)
+          if (!dayOf(r.day).isBefore(start) && !dayOf(r.day).isAfter(to)) r,
+      ],
+      offline: offline,
+    );
+  }
+}
+
 /// Inclusive day range: today, or the last 7 days including today.
 (DateTime, DateTime) rangeBounds(DashRange range, DateTime now) {
   final today = dayOf(now);
@@ -81,7 +118,7 @@ class DashboardData {
   return (from, today);
 }
 
-String _cacheKey(DashRange r) => 'dash_cache_${r.name}';
+const _cacheKey = 'dash_cache_week';
 
 String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
     jsonEncode({
@@ -132,44 +169,52 @@ String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
   return (devices, rows);
 }
 
-final dashboardDataProvider = FutureProvider.autoDispose
-    .family<DashboardData, DashRange>((ref, range) async {
-      final (from, to) = rangeBounds(range, DateTime.now());
-      final source = ref.watch(dashboardSourceProvider);
-      try {
-        final devices = await source.fetchDevices();
-        final rows = await source.fetchRows(from, to);
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_cacheKey(range), encodeCache(devices, rows));
-        } catch (e, st) {
-          // Caching is best effort.
-          logError('Caching dashboard data failed', e, st);
-        }
-        return DashboardData(
-          range: range,
-          from: from,
-          to: to,
-          devices: devices,
-          rows: rows,
-          offline: false,
-        );
-      } catch (e, st) {
-        logError('Dashboard fetch failed, trying the cache', e, st);
-        final prefs = await SharedPreferences.getInstance();
-        final cached = prefs.getString(_cacheKey(range));
-        if (cached == null) rethrow;
-        final (devices, rows) = decodeCache(cached);
-        return DashboardData(
-          range: range,
-          from: from,
-          to: to,
-          devices: devices,
-          rows: await _withLocalRows(ref, rows, from, to),
-          offline: true,
-        );
-      }
-    });
+/// Fetches devices and the 7-day rows once for the whole dashboard (and the
+/// widget snapshot). When the fetch fails, the cached copy is used with this
+/// device's rows replaced by its local totals. Invalidate this to reload.
+final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
+  final (from, to) = rangeBounds(DashRange.week, DateTime.now());
+  final source = ref.watch(dashboardSourceProvider);
+  try {
+    final devices = await source.fetchDevices();
+    final rows = await source.fetchRows(from, to);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cacheKey, encodeCache(devices, rows));
+    } catch (e, st) {
+      // Caching is best effort.
+      logError('Caching dashboard data failed', e, st);
+    }
+    return WeekData(
+      from: from,
+      to: to,
+      devices: devices,
+      rows: rows,
+      offline: false,
+    );
+  } catch (e, st) {
+    logError('Dashboard fetch failed, trying the cache', e, st);
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString(_cacheKey);
+    if (cached == null) rethrow;
+    final (devices, rows) = decodeCache(cached);
+    return WeekData(
+      from: from,
+      to: to,
+      devices: devices,
+      rows: await _withLocalRows(ref, rows, from, to),
+      offline: true,
+    );
+  }
+});
+
+/// One dashboard range, derived synchronously from [weekDataProvider] (so
+/// switching tabs never fetches). To reload, invalidate [weekDataProvider].
+final dashboardDataProvider = Provider.autoDispose
+    .family<AsyncValue<DashboardData>, DashRange>(
+      (ref, range) =>
+          ref.watch(weekDataProvider).whenData((w) => w.forRange(range)),
+    );
 
 /// Replaces this device's cached rows with the local store's day totals.
 /// If the device id or local store is unavailable, the cache is used as is.

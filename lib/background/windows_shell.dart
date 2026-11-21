@@ -47,9 +47,34 @@ Future<void> quitSequence({
   await teardown();
 }
 
+/// Lets an action run at most once per [interval].
+class Throttle {
+  final Duration interval;
+  final DateTime Function() _now;
+  DateTime? _last;
+
+  /// [now] is injectable for tests.
+  Throttle(this.interval, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  /// Whether the action may run now; if so, the interval restarts. [force]
+  /// always runs. A clock set backwards never blocks it.
+  bool tryAcquire({bool force = false}) {
+    final t = _now();
+    final last = _last;
+    if (!force && last != null) {
+      final since = t.difference(last);
+      if (!since.isNegative && since < interval) return false;
+    }
+    _last = t;
+    return true;
+  }
+}
+
 /// Sets up the Windows tray icon, hide-on-close, start at login and the
 /// 5-minute periodic sync. [syncNow] must not throw. [onShown] runs when the
-/// window is opened from the tray or gains focus, to reload the dashboard.
+/// window is opened from the tray (always) or gains focus (at most once a
+/// minute, since focus changes often), to reload the dashboard.
 Future<void> initWindowsShell({
   required WinTracker tracker,
   required Future<void> Function() syncNow,
@@ -105,16 +130,21 @@ class _WindowsShell with TrayListener, WindowListener {
   final void Function()? onShown;
   Timer? timer;
   bool _quitting = false;
+  final _shownThrottle = Throttle(const Duration(seconds: 60));
   _WindowsShell(this.tracker, this.syncNow, this.onShown);
 
+  void _shown({bool force = false}) {
+    if (_shownThrottle.tryAcquire(force: force)) onShown?.call();
+  }
+
   Future<void> _open() async {
-    onShown?.call();
+    _shown(force: true);
     await windowManager.show();
     await windowManager.focus();
   }
 
   @override
-  void onWindowFocus() => onShown?.call();
+  void onWindowFocus() => _shown();
 
   @override
   void onWindowClose() => windowManager.hide();

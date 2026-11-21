@@ -21,13 +21,21 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class FakeSource implements DashboardSource {
   final List<DeviceInfo> devices;
   final List<UsageRow> rows;
+  int deviceFetches = 0;
+  final rowFetches = <(DateTime, DateTime)>[];
   FakeSource(this.devices, this.rows);
 
   @override
-  Future<List<DeviceInfo>> fetchDevices() async => devices;
+  Future<List<DeviceInfo>> fetchDevices() async {
+    deviceFetches++;
+    return devices;
+  }
 
   @override
-  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async => rows;
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async {
+    rowFetches.add((from, to));
+    return rows;
+  }
 }
 
 class ThrowingSource implements DashboardSource {
@@ -110,7 +118,7 @@ void main() {
 
   testWidgets('offline shows cached data and banner', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'dash_cache_today': encodeCache(_devices, _rows),
+      'dash_cache_week': encodeCache(_devices, _rows),
     });
     await tester.pumpWidget(_app(ThrowingSource()));
     await tester.pumpAndSettle();
@@ -133,7 +141,7 @@ void _localTests() {
       ]);
     });
     SharedPreferences.setMockInitialValues({
-      'dash_cache_today': encodeCache(_devices, _rows),
+      'dash_cache_week': encodeCache(_devices, _rows),
     });
     await tester.pumpWidget(
       ProviderScope(
@@ -272,6 +280,7 @@ void _publishTests() {
     WidgetTester tester,
     SyncService sync, {
     bool android = true,
+    FakeSource? source,
   }) async {
     SharedPreferences.setMockInitialValues({});
     sqfliteFfiInit();
@@ -284,7 +293,7 @@ void _publishTests() {
       ProviderScope(
         overrides: [
           dashboardSourceProvider.overrideWithValue(
-            FakeSource(_devices, _rows),
+            source ?? FakeSource(_devices, _rows),
           ),
           syncServiceProvider.overrideWith((ref) async => sync),
           deviceIdProvider.overrideWith((ref) => 'pc'),
@@ -319,6 +328,26 @@ void _publishTests() {
     expect(sync.calls, 1);
     expect(bridge.writes, ['widget_snapshot']);
     expect(bridge.updates, 1);
+  });
+
+  testWidgets('one week fetch serves both tabs and the widgets', (
+    tester,
+  ) async {
+    final source = FakeSource(_devices, _rows);
+    final bridge = await pumpWithBridge(tester, CountingSync(), source: source);
+    final week = (DateTime(_today.year, _today.month, _today.day - 6), _today);
+    expect(source.deviceFetches, 1);
+    expect(source.rowFetches, [week]);
+
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    expect(source.rowFetches, [week]);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(bridge.writes, ['widget_snapshot']);
+    expect(source.deviceFetches, 2);
+    expect(source.rowFetches, [week, week]);
   });
 
   testWidgets('a failed refresh names the reason in the snackbar', (

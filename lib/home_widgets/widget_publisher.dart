@@ -15,6 +15,10 @@ const widgetSnapshotKey = 'widget_snapshot';
 /// fetch fails, only this device's numbers are refreshed from the local store
 /// on top of the previous snapshot. Never throws.
 ///
+/// [week], the dashboard's data, is used instead of fetching when it was
+/// fetched online for the week ending today. The worker has no providers and
+/// passes none.
+///
 /// [isSignedIn] is checked again just before writing: a sign-out during the
 /// fetch has already written the signed-out marker, which must not be
 /// overwritten with the previous user's numbers.
@@ -24,6 +28,7 @@ Future<void> publishSnapshot({
   required LocalStore store,
   required String? deviceId,
   required bool Function() isSignedIn,
+  WeekData? week,
   DateTime Function() now = DateTime.now,
 }) async {
   try {
@@ -32,9 +37,17 @@ Future<void> publishSnapshot({
     final (from, to) = rangeBounds(DashRange.week, t);
     Map<String, dynamic>? snapshot;
     try {
-      final devices = await source.fetchDevices();
-      final rows = await source.fetchRows(from, to);
-      snapshot = WidgetSnapshot.build(devices: devices, rows: rows, now: t);
+      if (week != null && !week.offline && week.to == to) {
+        snapshot = WidgetSnapshot.build(
+          devices: week.devices,
+          rows: week.rows,
+          now: t,
+        );
+      } else {
+        final devices = await source.fetchDevices();
+        final rows = await source.fetchRows(from, to);
+        snapshot = WidgetSnapshot.build(devices: devices, rows: rows, now: t);
+      }
     } catch (e, st) {
       logError('Widget fetch failed, using local totals', e, st);
       snapshot = await _offlineSnapshot(bridge, store, deviceId, t);

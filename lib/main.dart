@@ -125,7 +125,7 @@ Future<void> _start(List<String> args) async {
     await initWindowsShell(
       tracker: tracker,
       syncNow: () => _syncCurrentSession(container),
-      onShown: () => container.invalidate(dashboardDataProvider),
+      onShown: () => container.invalidate(weekDataProvider),
       args: args,
     );
   }
@@ -151,7 +151,7 @@ Future<void> _syncCurrentSession(ProviderContainer container) async {
   try {
     if (Supabase.instance.client.auth.currentSession == null) return;
     await syncWithRecovery(container.read, container.invalidate);
-    container.invalidate(dashboardDataProvider);
+    container.invalidate(weekDataProvider);
   } catch (e, st) {
     logError('Background sync failed', e, st);
   }

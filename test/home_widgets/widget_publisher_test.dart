@@ -166,6 +166,49 @@ void main() {
     expect(bridge.updates, 1);
   });
 
+  group('with the dashboard week data', () {
+    Future<void> publishWith(WeekData week) => publishSnapshot(
+      bridge: bridge,
+      source: source,
+      store: store,
+      deviceId: 'ph',
+      now: () => now,
+      isSignedIn: () => signedIn,
+      week: week,
+    );
+
+    WeekData weekData({bool offline = false, DateTime? to}) => WeekData(
+      from: DateTime(2026, 11, 11),
+      to: to ?? today,
+      devices: const [ph],
+      rows: [row('ph', 'maps', 120)],
+      offline: offline,
+    );
+
+    test('online data is used without fetching again', () async {
+      await publishWith(weekData());
+      expect(source.range, isNull);
+      expect(
+        jsonDecode(bridge.data['widget_snapshot']!),
+        WidgetSnapshot.build(
+          devices: const [ph],
+          rows: [row('ph', 'maps', 120)],
+          now: now,
+        ),
+      );
+    });
+
+    test('offline data falls back to fetching', () async {
+      await publishWith(weekData(offline: true));
+      expect(source.range, (DateTime(2026, 11, 11), today));
+    });
+
+    test("another day's data falls back to fetching", () async {
+      await publishWith(weekData(to: DateTime(2026, 11, 16)));
+      expect(source.range, (DateTime(2026, 11, 11), today));
+    });
+  });
+
   test('reads the clock once per publish', () async {
     var calls = 0;
     await publishSnapshot(
