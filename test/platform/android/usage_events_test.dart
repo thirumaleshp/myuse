@@ -75,10 +75,25 @@ void main() {
     expect(r, {'A': 20, 'C': 10});
   });
 
-  test('event type constants match UsageEvents.Event', () {
-    expect(UsageEvent.keyguardShown, 17);
-    expect(UsageEvent.deviceShutdown, 26);
-    expect(UsageEvent.deviceStartup, 27);
+  test('each forwarded event type number acts as specified', () {
+    // The numbers the plugin forwards (UsageEvents.Event), as literals. A
+    // session of A opens at 0; the event under test comes at 10 s.
+    final cases = <int, Map<String, int>>{
+      1: {'A': 10, 'B': 90}, // ACTIVITY_RESUMED: B takes over
+      2: {'A': 10}, // ACTIVITY_PAUSED (of A): A ends
+      16: {'A': 10}, // SCREEN_NON_INTERACTIVE: A ends
+      17: {'A': 10}, // KEYGUARD_SHOWN: A ends
+      26: {'A': 10}, // DEVICE_SHUTDOWN: A ends
+      27: {}, // DEVICE_STARTUP with no shutdown: A's end is unknown, dropped
+      23: {'A': 100}, // ACTIVITY_STOPPED is not forwarded: ignored
+    };
+    for (final MapEntry(key: type, value: expected) in cases.entries) {
+      final r = foregroundSeconds([
+        e('A', 1, 0),
+        e(type == 2 ? 'A' : 'B', type, 10000),
+      ], startMs: 0, endMs: 100000);
+      expect(r, expected, reason: 'type $type');
+    }
   });
 
   test('splits session across midnight', () {
