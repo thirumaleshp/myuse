@@ -75,7 +75,11 @@ final _rows = [
 ];
 
 Widget _app(DashboardSource source) => ProviderScope(
-  overrides: [dashboardSourceProvider.overrideWithValue(source)],
+  overrides: [
+    dashboardSourceProvider.overrideWithValue(source),
+    // Signed out: no per-user cache is read or written.
+    currentUserIdProvider.overrideWithValue(() => null),
+  ],
   child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
 );
 
@@ -272,6 +276,7 @@ void _refreshButtonTest() {
         overrides: [
           dashboardSourceProvider.overrideWithValue(source),
           syncServiceProvider.overrideWith((ref) async => sync),
+          currentUserIdProvider.overrideWithValue(() => null),
         ],
         child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
       ),
@@ -347,6 +352,7 @@ void _publishTests() {
             source ?? FakeSource(_devices, _rows),
           ),
           syncServiceProvider.overrideWith((ref) async => sync),
+          currentUserIdProvider.overrideWithValue(() => null),
           deviceIdProvider.overrideWith((ref) => 'pc'),
           localStoreProvider.overrideWithValue(store),
           widgetBridgeProvider.overrideWithValue(bridge),
