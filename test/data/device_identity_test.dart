@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:myuse/core/models.dart';
 import 'package:myuse/data/device_identity.dart';
+import 'package:myuse/data/local_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _fk = PostgrestException(message: 'fk', code: '23503');
@@ -83,6 +86,82 @@ void main() {
       repo.currentUserId = null;
       await expectLater(ensure(), throwsStateError);
       expect(repo.registered, isEmpty);
+    });
+  });
+
+  group('ensure with a local store', () {
+    final day = DateTime(2026, 11, 17);
+    late FakeRegistrar repo;
+    late LocalStore store;
+    var counter = 0;
+
+    Future<String> ensure() => DeviceIdentity.ensure(
+      repo,
+      platform: 'windows',
+      defaultName: 'My PC',
+      store: store,
+      newId: () => 'id${++counter}',
+    );
+
+    Future<void> track(int seconds) => store.addDeltas([
+      DayAppDelta(day: day, appId: 'a', appName: 'A', seconds: seconds),
+    ]);
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      sqfliteFfiInit();
+      store = await LocalStore.open(path: inMemoryDatabasePath);
+      repo = FakeRegistrar();
+      counter = 0;
+    });
+
+    test('the first sign-in keeps what was tracked before it', () async {
+      await track(5);
+      await ensure();
+      expect(await store.dayTotals(day), hasLength(1));
+      expect(await store.unsyncedDays(), [day]);
+    });
+
+    test('another user signing in clears the previous local data', () async {
+      await ensure();
+      await track(5);
+      repo.currentUserId = 'u2';
+      expect(await ensure(), 'id2');
+      expect(await store.dayTotals(day), isEmpty);
+      expect(await store.unsyncedDays(), isEmpty);
+    });
+
+    test('the same user re-registering keeps local data', () async {
+      await ensure();
+      await track(5);
+      await DeviceIdentity.forget();
+      expect(await ensure(), 'id2');
+      expect(await store.dayTotals(day), hasLength(1));
+    });
+
+    test('a forgotten device still detects the next user', () async {
+      await ensure();
+      await track(5);
+      await DeviceIdentity.forget();
+      repo.currentUserId = 'u2';
+      await ensure();
+      expect(await store.dayTotals(day), isEmpty);
+    });
+
+    test('a retry after a user change does not clear again', () async {
+      await ensure();
+      await track(5);
+      repo.currentUserId = 'u2';
+      repo.failures = 1;
+      await expectLater(ensure(), throwsException);
+      expect(await store.dayTotals(day), isEmpty);
+      // The new user's tracking between attempts is kept.
+      await track(7);
+      await ensure();
+      expect((await store.dayTotals(day)).single.seconds, 7);
+      // The old user's device id is never handed out meanwhile.
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('device_id'), 'id2');
     });
   });
 
@@ -184,7 +263,7 @@ void main() {
     expect(prefs.getString('device_id'), isNull);
   });
 
-  test('forget clears the stored device id and user', () async {
+  test('forget clears the device id but keeps whose data is local', () async {
     SharedPreferences.setMockInitialValues({
       'device_id': 'dev',
       'device_user': 'usr',
@@ -193,7 +272,7 @@ void main() {
     await DeviceIdentity.forget();
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('device_id'), isNull);
-    expect(prefs.getString('device_user'), isNull);
+    expect(prefs.getString('device_user'), 'usr');
     expect(prefs.getString('other'), 'kept');
   });
 }

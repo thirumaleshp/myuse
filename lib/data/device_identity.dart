@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import 'local_store.dart';
+
 /// What [DeviceIdentity.ensure] needs from the cloud; lets tests fake it.
 abstract class DeviceRegistrar {
   /// The signed-in user's id, or null when signed out.
@@ -29,17 +31,34 @@ class DeviceIdentity {
   /// The id is generated here and saved as pending before the insert, so a
   /// retry after a failed or lost response re-sends the same id and never
   /// creates a second device row. It is confirmed only after success.
+  ///
+  /// When a different user than the previous one signs in, [store] is
+  /// cleared first, so the previous account's unsynced local data never
+  /// uploads under the new account (Android re-collects from the OS).
   static Future<String> ensure(
     DeviceRegistrar r, {
     required String platform,
     required String defaultName,
+    LocalStore? store,
     @visibleForTesting String Function()? newId,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final userId = r.currentUserId;
     if (userId == null) throw StateError('Not signed in');
     final id = prefs.getString(_idKey);
-    if (id != null && prefs.getString(_userKey) == userId) return id;
+    final previousUser = prefs.getString(_userKey);
+    if (id != null && previousUser == userId) return id;
+
+    if (previousUser != userId) {
+      // In this order, so a crash midway never hands the old user's device id
+      // to the new user, and a retry doesn't clear the new user's tracking.
+      await prefs.remove(_idKey);
+      if (previousUser != null) {
+        debugPrint('Another user signed in; clearing local usage');
+        await store?.clearAll();
+      }
+      await prefs.setString(_userKey, userId);
+    }
 
     var pending = prefs.getString(_pendingIdKey);
     if (pending == null || prefs.getString(_pendingUserKey) != userId) {
@@ -49,7 +68,6 @@ class DeviceIdentity {
     }
     await r.registerDevice(pending, defaultName, platform);
     await prefs.setString(_idKey, pending);
-    await prefs.setString(_userKey, userId);
     await prefs.remove(_pendingIdKey);
     await prefs.remove(_pendingUserKey);
     return pending;
@@ -85,11 +103,12 @@ class DeviceIdentity {
     }
   }
 
-  /// Drops the stored device id so the next app start registers a new one.
+  /// Drops the stored device id so the next [ensure] registers a new one. The
+  /// user is kept: it records whose data the local store holds, so a
+  /// different user signing in next still clears it.
   static Future<void> forget() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_idKey);
-    await prefs.remove(_userKey);
   }
 
   /// Calls [forget] when [confirmStale] says [e] means the stored device is

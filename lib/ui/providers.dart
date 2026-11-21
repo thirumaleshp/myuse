@@ -43,6 +43,7 @@ final deviceIdProvider = FutureProvider.autoDispose<String>((ref) {
     ref.watch(syncRepositoryProvider),
     platform: Platform.isAndroid ? 'android' : 'windows',
     defaultName: Platform.isAndroid ? 'My Phone' : 'My PC',
+    store: ref.watch(localStoreProvider),
   );
 }, retry: _noRetry);
 

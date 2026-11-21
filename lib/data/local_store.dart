@@ -163,6 +163,16 @@ class LocalStore {
     await _db.rawInsert(markDirtySql, [dayKey(day)]);
   }
 
+  /// Deletes every day's totals and dirty flag, e.g. when another account
+  /// signs in on this device, so the previous account's data never uploads
+  /// under the new one.
+  Future<void> clearAll() async {
+    await _db.transaction((txn) async {
+      await txn.delete('usage');
+      await txn.delete('day_state');
+    });
+  }
+
   Future<void> markSynced(DateTime day) async {
     await _db.update(
       'day_state',

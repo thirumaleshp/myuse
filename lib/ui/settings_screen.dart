@@ -5,8 +5,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/log.dart';
 import 'dashboard_data.dart';
 import 'providers.dart';
+
+/// Signs out after a best-effort final [sync] capped at [timeout], so this
+/// device's latest local data reaches the account being left rather than the
+/// next one to sign in. A failed or slow sync never blocks signing out.
+Future<void> signOutAfterSync({
+  required Future<void> Function() sync,
+  required Future<void> Function() signOut,
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  try {
+    await sync().timeout(timeout);
+  } catch (e, st) {
+    logError('Final sync before sign-out failed', e, st);
+  }
+  await signOut();
+}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -18,6 +35,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _name = TextEditingController();
   bool? _startAtLogin; // null until loaded.
+  bool _signingOut = false;
 
   @override
   void initState() {
@@ -83,7 +101,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _signOut() async {
-    await Supabase.instance.client.auth.signOut();
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await signOutAfterSync(
+        sync: () async {
+          final service = await ref.read(syncServiceProvider.future);
+          await service.syncNow();
+        },
+        signOut: Supabase.instance.client.auth.signOut,
+      );
+    } catch (e, st) {
+      logError('Sign out failed', e, st);
+      if (mounted) setState(() => _signingOut = false);
+      messenger.showSnackBar(const SnackBar(content: Text('Sign out failed')));
+      return;
+    }
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
@@ -114,7 +148,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           const SizedBox(height: 24),
           FilledButton.tonalIcon(
-            onPressed: _signOut,
+            onPressed: _signingOut ? null : _signOut,
             icon: const Icon(Icons.logout),
             label: const Text('Sign out'),
           ),

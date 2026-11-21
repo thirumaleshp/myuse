@@ -54,6 +54,8 @@ class FlakyStore implements LocalStore {
   Future<void> markSynced(DateTime day) => inner.markSynced(day);
   @override
   Future<void> markDirty(DateTime day) => inner.markDirty(day);
+  @override
+  Future<void> clearAll() => inner.clearAll();
 }
 
 void main() {

@@ -120,6 +120,14 @@ void main() {
     expect(await store.unsyncedDays(), [d1, day]);
   });
 
+  test('clearAll removes every day and dirty flag', () async {
+    await store.addDeltas([d('a', 1), d('b', 2, at: DateTime(2026, 11, 16))]);
+    await store.clearAll();
+    expect(await store.dayTotals(day), isEmpty);
+    expect(await store.dayTotals(DateTime(2026, 11, 16)), isEmpty);
+    expect(await store.unsyncedDays(), isEmpty);
+  });
+
   test('each open gives a fresh database', () async {
     await store.addDeltas([d('chrome', 5)]);
     final other = await LocalStore.open(path: inMemoryDatabasePath);
