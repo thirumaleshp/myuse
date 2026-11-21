@@ -44,6 +44,43 @@ void main() {
     expect(r, {'A': 10});
   });
 
+  test('shutdown ends the session; only time up to it counts', () {
+    final r = foregroundSeconds([
+      e('A', UsageEvent.resumed, 0),
+      e('android', UsageEvent.deviceShutdown, 10000),
+      e('android', UsageEvent.deviceStartup, 50000),
+      e('A', UsageEvent.resumed, 60000),
+    ], startMs: 0, endMs: 100000);
+    // 10 s before shutdown + 40 s after the post-boot resume.
+    expect(r, {'A': 50});
+  });
+
+  test('keyguard shown closes', () {
+    final r = foregroundSeconds([
+      e('A', UsageEvent.resumed, 0),
+      e('android', UsageEvent.keyguardShown, 15000),
+    ], startMs: 0, endMs: 100000);
+    expect(r, {'A': 15});
+  });
+
+  test('startup without a recorded shutdown credits no downtime', () {
+    // A crash or battery pull leaves no shutdown event: the session is
+    // dropped at startup rather than credited for the time the phone was off.
+    final r = foregroundSeconds([
+      e('A', UsageEvent.resumed, 0),
+      e('B', UsageEvent.resumed, 20000),
+      e('android', UsageEvent.deviceStartup, 80000),
+      e('C', UsageEvent.resumed, 90000),
+    ], startMs: 0, endMs: 100000);
+    expect(r, {'A': 20, 'C': 10});
+  });
+
+  test('event type constants match UsageEvents.Event', () {
+    expect(UsageEvent.keyguardShown, 17);
+    expect(UsageEvent.deviceShutdown, 26);
+    expect(UsageEvent.deviceStartup, 27);
+  });
+
   test('splits session across midnight', () {
     final d0 = DateTime(2026, 11, 10).millisecondsSinceEpoch;
     final d1 = DateTime(2026, 11, 11).millisecondsSinceEpoch;

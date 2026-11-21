@@ -1,7 +1,11 @@
+/// One `UsageEvents.Event`; the plugin forwards only the types below.
 class UsageEvent {
   static const int resumed = 1;
   static const int paused = 2;
   static const int screenNonInteractive = 16;
+  static const int keyguardShown = 17;
+  static const int deviceShutdown = 26;
+  static const int deviceStartup = 27;
 
   final String packageName;
   final int type;
@@ -55,7 +59,15 @@ Map<String, int> foregroundSeconds(
         }
         anyOpened = true;
       case UsageEvent.screenNonInteractive:
+      case UsageEvent.keyguardShown:
+      case UsageEvent.deviceShutdown:
         close(ev.timestampMs);
+      case UsageEvent.deviceStartup:
+        // Nothing survives a reboot. After a recorded shutdown this is a
+        // no-op; without one (crash, battery pull) the end of the open session
+        // is unknown, and closing here would credit the time the phone was
+        // off, so the session is dropped instead.
+        current = null;
     }
   }
   close(endMs);

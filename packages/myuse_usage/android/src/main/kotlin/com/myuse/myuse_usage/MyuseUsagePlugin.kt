@@ -22,6 +22,16 @@ import io.flutter.plugin.common.MethodChannel
  * registered on every engine, including workmanager's background one.
  */
 class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+    companion object {
+        /**
+         * The UsageEvents.Event types Dart's foregroundSeconds uses:
+         * ACTIVITY_RESUMED (1), ACTIVITY_PAUSED (2), SCREEN_NON_INTERACTIVE
+         * (16), KEYGUARD_SHOWN (17), DEVICE_SHUTDOWN (26), DEVICE_STARTUP (27).
+         * Literals, since some constants are newer than minSdk.
+         */
+        private val FORWARDED_EVENT_TYPES = setOf(1, 2, 16, 17, 26, 27)
+    }
+
     private lateinit var channel: MethodChannel
     private lateinit var context: Context
     private var activity: Activity? = null
@@ -118,7 +128,7 @@ class MyuseUsagePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallH
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             val type = e.eventType
-            if (type == 1 || type == 2 || type == 16) {
+            if (type in FORWARDED_EVENT_TYPES) {
                 out.add(
                     mapOf(
                         "pkg" to (e.packageName ?: ""),
