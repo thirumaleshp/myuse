@@ -197,6 +197,9 @@ String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
 /// Fetches devices and the 7-day rows once for the whole dashboard (and the
 /// widget snapshot). When the fetch fails, the cached copy is used with this
 /// device's rows replaced by its local totals. Invalidate this to reload.
+///
+/// Never retried: with no cache the failure must reach the dashboard and the
+/// widget publisher (which then falls back to local totals) right away.
 final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
   final (from, to) = rangeBounds(DashRange.week, DateTime.now());
   final source = ref.watch(dashboardSourceProvider);
@@ -224,7 +227,7 @@ final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
       offline: true,
     );
   }
-});
+}, retry: noRetry);
 
 /// One dashboard range, derived synchronously from [weekDataProvider] (so
 /// switching tabs never fetches). To reload, invalidate [weekDataProvider].

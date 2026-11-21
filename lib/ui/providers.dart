@@ -37,10 +37,12 @@ final currentUserIdProvider = Provider<String? Function()>(
       () => Supabase.instance.client.auth.currentUser?.id,
 );
 
-/// Riverpod 3 retries a failed provider up to 10 times by default. Device
-/// setup must not be retried behind the user's back: a failure is kept until
-/// [syncWithRecovery] re-resolves it on the next sync.
-Duration? _noRetry(int _, Object _) => null;
+/// A provider `retry` that never retries. Riverpod 3 retries a failed
+/// provider up to 10 times by default, and its `.future` stays pending until
+/// they are all spent (about 38 s). Device setup must not be retried behind
+/// the user's back (a failure is kept until [syncWithRecovery] re-resolves it
+/// on the next sync), and the dashboard's offline fallback must not wait.
+Duration? noRetry(int _, Object _) => null;
 
 /// autoDispose: the signed-in gate listens for its whole lifetime, so this
 /// lives exactly as long as the gate; after a sign-out it is disposed and the
@@ -52,7 +54,7 @@ final deviceIdProvider = FutureProvider.autoDispose<String>((ref) {
     defaultName: Platform.isAndroid ? 'My Phone' : 'My PC',
     store: ref.watch(localStoreProvider),
   );
-}, retry: _noRetry);
+}, retry: noRetry);
 
 final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
   ref,
@@ -71,7 +73,7 @@ final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
     refreshLocal: refreshLocal,
     replaceDays: Platform.isAndroid,
   );
-}, retry: _noRetry);
+}, retry: noRetry);
 
 /// `ref.read` of a WidgetRef or `read` of a ProviderContainer.
 typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
