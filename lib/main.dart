@@ -91,6 +91,7 @@ Future<void> _start(List<String> args) async {
   // Store and tracker come up before Supabase so a Supabase failure can't
   // stop local tracking.
   final store = await LocalStore.open();
+  await removeLegacyDashCache();
   WinTracker? tracker;
   if (Platform.isWindows) {
     // Tracking is independent of auth: signing out stops syncing only.

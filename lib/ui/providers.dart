@@ -30,6 +30,13 @@ final syncRepositoryProvider = Provider<SyncRepository>(
   (ref) => SyncRepository(Supabase.instance.client),
 );
 
+/// The signed-in user's id, read when called (a cached value would outlive a
+/// sign-out). Overridden in tests.
+final currentUserIdProvider = Provider<String? Function()>(
+  (ref) =>
+      () => Supabase.instance.client.auth.currentUser?.id,
+);
+
 /// Riverpod 3 retries a failed provider up to 10 times by default. Device
 /// setup must not be retried behind the user's back: a failure is kept until
 /// [syncWithRecovery] re-resolves it on the next sync.

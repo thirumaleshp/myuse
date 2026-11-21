@@ -118,7 +118,45 @@ class WeekData {
   return (from, today);
 }
 
-const _cacheKey = 'dash_cache_week';
+/// Where the cache lived before it moved to [LocalStore.writeDashCache].
+const _legacyCacheKeys = ['dash_cache_today', 'dash_cache_week'];
+
+/// Removes the old SharedPreferences copies of the cache, if any are left.
+/// Never throws.
+Future<void> removeLegacyDashCache() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in _legacyCacheKeys) {
+      if (prefs.containsKey(key)) await prefs.remove(key);
+    }
+  } catch (e, st) {
+    logError('Removing the old dashboard cache failed', e, st);
+  }
+}
+
+/// The signed-in user's cached dashboard JSON; null when there is none or it
+/// can't be read.
+Future<String?> _readCache(Ref ref) async {
+  try {
+    final userId = ref.read(currentUserIdProvider)();
+    if (userId == null) return null;
+    return await ref.read(localStoreProvider).readDashCache(userId);
+  } catch (e, st) {
+    logError('Reading the dashboard cache failed', e, st);
+    return null;
+  }
+}
+
+/// Best effort: caches [json] for the signed-in user (skipped if unchanged).
+Future<void> _writeCache(Ref ref, String json) async {
+  try {
+    final userId = ref.read(currentUserIdProvider)();
+    if (userId == null) return;
+    await ref.read(localStoreProvider).writeDashCache(userId, json);
+  } catch (e, st) {
+    logError('Caching dashboard data failed', e, st);
+  }
+}
 
 String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
     jsonEncode({
@@ -178,13 +216,7 @@ final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
   try {
     final devices = await source.fetchDevices();
     final rows = await source.fetchRows(from, to);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_cacheKey, encodeCache(devices, rows));
-    } catch (e, st) {
-      // Caching is best effort.
-      logError('Caching dashboard data failed', e, st);
-    }
+    await _writeCache(ref, encodeCache(devices, rows));
     return WeekData(
       from: from,
       to: to,
@@ -194,8 +226,7 @@ final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
     );
   } catch (e, st) {
     logError('Dashboard fetch failed, trying the cache', e, st);
-    final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getString(_cacheKey);
+    final cached = await _readCache(ref);
     if (cached == null) rethrow;
     final (devices, rows) = decodeCache(cached);
     return WeekData(

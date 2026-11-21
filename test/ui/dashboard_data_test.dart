@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/core/models.dart';
 import 'package:myuse/ui/dashboard_data.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final today = DateTime(2026, 11, 17);
@@ -26,6 +27,19 @@ void main() {
     expect(d.summary.totalSeconds, 60);
     expect(d.devices, [pc]);
     expect(d.offline, isTrue);
+  });
+
+  test('the old SharedPreferences cache keys are removed', () async {
+    SharedPreferences.setMockInitialValues({
+      'dash_cache_today': '{}',
+      'dash_cache_week': '{}',
+      'other': 'kept',
+    });
+    await removeLegacyDashCache();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), {'other'});
+    // Nothing left to remove is fine too.
+    await removeLegacyDashCache();
   });
 
   test('the today range is the week filtered to today', () {

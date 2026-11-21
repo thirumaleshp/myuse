@@ -159,6 +159,74 @@ void main() {
     expect(await store.collectedDays(), {d1, day});
   });
 
+  group('dashboard cache', () {
+    test('is kept per user', () async {
+      expect(await store.readDashCache('u1'), isNull);
+      await store.writeDashCache('u1', '{"a":1}');
+      await store.writeDashCache('u2', '{"b":2}');
+      expect(await store.readDashCache('u1'), '{"a":1}');
+      expect(await store.readDashCache('u2'), '{"b":2}');
+      await store.writeDashCache('u1', '{"a":3}');
+      expect(await store.readDashCache('u1'), '{"a":3}');
+    });
+
+    test('an unchanged cache is not written again', () async {
+      expect(await store.writeDashCache('u1', '{"a":1}'), isTrue);
+      expect(await store.writeDashCache('u1', '{"a":1}'), isFalse);
+      expect(await store.writeDashCache('u1', '{"a":2}'), isTrue);
+    });
+
+    test('survives clearAll (it is per user already)', () async {
+      await store.writeDashCache('u1', '{"a":1}');
+      await store.clearAll();
+      expect(await store.readDashCache('u1'), '{"a":1}');
+    });
+
+    test('its SQL runs on SQLite 3.8 (no UPSERT)', () {
+      for (final sql in LocalStore.dashCacheSql) {
+        expect(sql, isNot(contains('ON CONFLICT')));
+      }
+    });
+
+    test('a version 1 database is upgraded in place', () async {
+      final dir = await Directory.systemTemp.createTemp('myuse_v1');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = p.join(dir.path, 'myuse.db');
+      final v1 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (db, _) async {
+            await db.execute(
+              'CREATE TABLE usage(day TEXT, app_id TEXT, app_name TEXT, '
+              'seconds INTEGER, PRIMARY KEY(day, app_id))',
+            );
+            await db.execute(
+              'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER)',
+            );
+          },
+        ),
+      );
+      await v1.insert('usage', {
+        'day': '2026-11-17',
+        'app_id': 'a',
+        'app_name': 'A',
+        'seconds': 9,
+      });
+      await v1.insert('day_state', {'day': '2026-11-17', 'dirty': 1});
+      await v1.close();
+
+      final upgraded = await LocalStore.open(path: path);
+      addTearDown(upgraded.close);
+      expect(await upgraded.dayTotals(day), [
+        const AppUsage(appId: 'a', appName: 'A', seconds: 9),
+      ]);
+      expect(await upgraded.unsyncedDays(), [day]);
+      await upgraded.writeDashCache('u1', '{}');
+      expect(await upgraded.readDashCache('u1'), '{}');
+    });
+  });
+
   test('clearAll removes every day and dirty flag', () async {
     await store.addDeltas([d('a', 1), d('b', 2, at: DateTime(2026, 11, 16))]);
     await store.clearAll();

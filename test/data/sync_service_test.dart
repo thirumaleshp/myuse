@@ -64,6 +64,13 @@ class FlakyStore implements LocalStore {
   Future<void> markDirty(DateTime day) => inner.markDirty(day);
   @override
   Future<void> clearAll() => inner.clearAll();
+  @override
+  Future<String?> readDashCache(String userId) => inner.readDashCache(userId);
+  @override
+  Future<bool> writeDashCache(String userId, String json) =>
+      inner.writeDashCache(userId, json);
+  @override
+  Future<void> close() => inner.close();
 }
 
 void main() {

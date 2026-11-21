@@ -11,7 +11,8 @@ import '../core/day.dart';
 import '../core/models.dart';
 
 /// On-device per-day, per-app usage totals plus a per-day dirty flag that
-/// tracks which days still need syncing.
+/// tracks which days still need syncing, and the last dashboard fetch per
+/// user (shown offline).
 class LocalStore {
   final Database _db;
   LocalStore._(this._db);
@@ -28,7 +29,7 @@ class LocalStore {
     final db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         singleInstance: false,
         onCreate: (db, _) async {
           await db.execute(
@@ -38,11 +39,27 @@ class LocalStore {
           await db.execute(
             'CREATE TABLE day_state(day TEXT PRIMARY KEY, dirty INTEGER)',
           );
+          await db.execute(_createDashCacheSql);
+        },
+        onUpgrade: (db, oldVersion, _) async {
+          if (oldVersion < 2) await db.execute(_createDashCacheSql);
         },
       ),
     );
     return LocalStore._(db);
   }
+
+  Future<void> close() => _db.close();
+
+  /// Version 2: the last dashboard fetch per user, as JSON. Android-reachable,
+  /// so only SQL that SQLite 3.8 understands (no UPSERT).
+  static const _createDashCacheSql =
+      'CREATE TABLE IF NOT EXISTS dash_cache(user_id TEXT PRIMARY KEY, json TEXT)';
+  static const _writeDashCacheSql =
+      'INSERT OR REPLACE INTO dash_cache(user_id, json) VALUES(?, ?)';
+
+  @visibleForTesting
+  static const dashCacheSql = [_createDashCacheSql, _writeDashCacheSql];
 
   /// An absolute path that doesn't depend on the working directory. Android
   /// keeps sqflite's default (the app's databases dir). Elsewhere FFI's
@@ -181,6 +198,33 @@ class LocalStore {
   /// Flags [day] as needing sync again.
   Future<void> markDirty(DateTime day) async {
     await _db.rawInsert(markDirtySql, [dayKey(day)]);
+  }
+
+  /// The dashboard JSON last cached for [userId], or null.
+  Future<String?> readDashCache(String userId) async {
+    final rows = await _db.query(
+      'dash_cache',
+      columns: ['json'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    return rows.isEmpty ? null : rows.first['json'] as String?;
+  }
+
+  /// Caches [json] for [userId]. Skips the write when it is unchanged and
+  /// returns whether it wrote.
+  Future<bool> writeDashCache(String userId, String json) async {
+    return _db.transaction((txn) async {
+      final rows = await txn.query(
+        'dash_cache',
+        columns: ['json'],
+        where: 'user_id = ?',
+        whereArgs: [userId],
+      );
+      if (rows.isNotEmpty && rows.first['json'] == json) return false;
+      await txn.rawInsert(_writeDashCacheSql, [userId, json]);
+      return true;
+    });
   }
 
   /// Deletes every day's totals and dirty flag, e.g. when another account
