@@ -177,6 +177,28 @@ void main() {
     });
   });
 
+  test('registerDevice ignores a row that already exists', () async {
+    final recorder = RecordingHttp();
+    final repo = await _recordedRepo(recorder);
+    await repo.registerDevice('dev', 'My PC', 'windows');
+    final post = recorder.requests.single as http.Request;
+    expect(post.method, 'POST');
+    expect(post.url.path, endsWith('/devices'));
+    // An upsert on the id that leaves an existing row alone, so a retry after
+    // a lost response neither fails nor creates a second row.
+    expect(post.url.queryParameters['on_conflict'], 'id');
+    expect(
+      post.headers['Prefer']!.split(',').map((p) => p.trim()),
+      contains('resolution=ignore-duplicates'),
+    );
+    expect(jsonDecode(post.body), {
+      'id': 'dev',
+      'user_id': 'usr',
+      'name': 'My PC',
+      'platform': 'windows',
+    });
+  });
+
   test('parseDevices and parseUsageRows skip bad rows', () {
     final devices = SyncRepository.parseDevices([
       {'id': 'a', 'name': 'P', 'platform': 'android'},
