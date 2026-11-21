@@ -92,4 +92,28 @@ void main() {
     expect(foregroundSeconds(events, startMs: d0, endMs: d1), {'A': 600});
     expect(foregroundSeconds(events, startMs: d1, endMs: d2), {'A': 600});
   });
+
+  group('events at or after endMs do not touch the window', () {
+    // collectDays hands every day the events of the whole multi-day query.
+    final d0 = DateTime(2026, 11, 10).millisecondsSinceEpoch;
+    final d1 = DateTime(2026, 11, 11).millisecondsSinceEpoch;
+
+    test('a PAUSED on a later day gives an empty earlier day', () {
+      final events = [e('A', UsageEvent.paused, d1 + 3600000)];
+      expect(foregroundSeconds(events, startMs: d0, endMs: d1), isEmpty);
+    });
+
+    test('a PAUSED exactly at endMs is outside the window', () {
+      final events = [e('A', UsageEvent.paused, d1)];
+      expect(foregroundSeconds(events, startMs: d0, endMs: d1), isEmpty);
+    });
+
+    test('a later startup does not drop a session open at endMs', () {
+      final events = [
+        e('A', UsageEvent.resumed, d1 - 600000),
+        e('android', UsageEvent.deviceStartup, d1 + 3600000),
+      ];
+      expect(foregroundSeconds(events, startMs: d0, endMs: d1), {'A': 600});
+    });
+  });
 }

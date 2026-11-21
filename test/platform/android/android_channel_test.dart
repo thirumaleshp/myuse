@@ -94,6 +94,15 @@ void main() {
     },
   );
 
+  test('a PAUSED on a later day leaves an earlier empty day empty', () async {
+    fake.events = [ev('com.yt', UsageEvent.paused, DateTime(2026, 11, 17, 9))];
+    final result = await collector.collectDays([today, yesterday]);
+    expect(result[yesterday], isEmpty);
+    expect(result[today], [
+      const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 9 * 3600),
+    ]);
+  });
+
   test('a day still open ends the query at now', () async {
     await collector.collectDays([today]);
     expect(fake.only('queryEvents').arguments, {

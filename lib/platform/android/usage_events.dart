@@ -19,6 +19,10 @@ class UsageEvent {
 }
 
 /// Whole foreground seconds per package within `[startMs, endMs)`.
+///
+/// [events] may run past [endMs] (collectDays passes one multi-day query to
+/// every day); those later events are ignored, as if the query had ended at
+/// [endMs].
 Map<String, int> foregroundSeconds(
   List<UsageEvent> events, {
   required int startMs,
@@ -43,6 +47,10 @@ Map<String, int> foregroundSeconds(
   }
 
   for (final ev in sorted) {
+    // Otherwise a later day's PAUSED with no RESUMED before it would credit
+    // this whole window, and a later startup would drop a session still open
+    // at endMs.
+    if (ev.timestampMs >= endMs) break;
     switch (ev.type) {
       case UsageEvent.resumed:
         if (current != ev.packageName) {
