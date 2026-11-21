@@ -28,8 +28,7 @@ Future<void> _syncAndReload(
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final service = await ref.read(syncServiceProvider.future);
-    await service.syncNow();
+    await syncWithRecovery(ref.read, ref.invalidate);
   } catch (e, st) {
     logError('Sync failed', e, st);
     messenger.showSnackBar(

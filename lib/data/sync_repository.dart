@@ -10,11 +10,14 @@ abstract class UsageUploader {
   Future<void> touchDevice(String deviceId);
 }
 
-class SyncRepository implements UsageUploader {
+class SyncRepository implements UsageUploader, DeviceRegistrar {
   final SupabaseClient _c;
   SyncRepository(this._c);
 
   static const _pageSize = 1000;
+
+  @override
+  String? get currentUserId => _c.auth.currentUser?.id;
 
   String get _userId {
     final user = _c.auth.currentUser;
@@ -39,13 +42,17 @@ class SyncRepository implements UsageUploader {
       },
   ];
 
-  Future<String> registerDevice(String name, String platform) async {
-    final row = await _c
+  /// Idempotent: a row with [id] that already exists (an earlier attempt
+  /// whose response was lost) is left as it is.
+  @override
+  Future<void> registerDevice(String id, String name, String platform) async {
+    await _c
         .from('devices')
-        .insert({'user_id': _userId, 'name': name, 'platform': platform})
-        .select('id')
-        .single();
-    return row['id'] as String;
+        .upsert(
+          {'id': id, 'user_id': _userId, 'name': name, 'platform': platform},
+          onConflict: 'id',
+          ignoreDuplicates: true,
+        );
   }
 
   @override

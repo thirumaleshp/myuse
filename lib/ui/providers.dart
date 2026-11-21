@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/device_identity.dart';
@@ -28,6 +30,11 @@ final syncRepositoryProvider = Provider<SyncRepository>(
   (ref) => SyncRepository(Supabase.instance.client),
 );
 
+/// Riverpod 3 retries a failed provider up to 10 times by default. Device
+/// setup must not be retried behind the user's back: a failure is kept until
+/// [syncWithRecovery] re-resolves it on the next sync.
+Duration? _noRetry(int _, Object _) => null;
+
 /// autoDispose: the signed-in gate listens for its whole lifetime, so this
 /// lives exactly as long as the gate; after a sign-out it is disposed and the
 /// next sign-in re-resolves the device id.
@@ -37,7 +44,7 @@ final deviceIdProvider = FutureProvider.autoDispose<String>((ref) {
     platform: Platform.isAndroid ? 'android' : 'windows',
     defaultName: Platform.isAndroid ? 'My Phone' : 'My PC',
   );
-});
+}, retry: _noRetry);
 
 final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
   ref,
@@ -55,4 +62,33 @@ final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
     deviceId: deviceId,
     refreshLocal: refreshLocal,
   );
-});
+}, retry: _noRetry);
+
+/// `ref.read` of a WidgetRef or `read` of a ProviderContainer.
+typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
+
+/// Runs one sync through [syncServiceProvider] and rethrows its error.
+///
+/// When the sync failed because device setup failed (the provider holds an
+/// error) or because the stored device turned out to be stale, the device id
+/// is invalidated, and with it the sync service, so the next sync resolves
+/// it again instead of reusing the failure or the forgotten id.
+///
+/// Call it as `syncWithRecovery(ref.read, ref.invalidate)`.
+Future<void> syncWithRecovery(
+  ProviderReader read,
+  void Function(ProviderOrFamily provider) invalidate,
+) async {
+  try {
+    final service = await read(syncServiceProvider.future);
+    await service.syncNow();
+  } catch (e) {
+    final device = read(deviceIdProvider);
+    final setupFailed = device.hasError && !device.isLoading;
+    if (setupFailed || e is StaleDeviceException) {
+      debugPrint('Re-resolving the device id after: $e');
+      invalidate(deviceIdProvider);
+    }
+    rethrow;
+  }
+}

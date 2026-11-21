@@ -1,29 +1,58 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
-import 'sync_repository.dart';
+/// What [DeviceIdentity.ensure] needs from the cloud; lets tests fake it.
+abstract class DeviceRegistrar {
+  /// The signed-in user's id, or null when signed out.
+  String? get currentUserId;
+
+  /// Creates the device row [id] for the signed-in user. Must be idempotent:
+  /// registering an id that already exists succeeds without a second row.
+  Future<void> registerDevice(String id, String name, String platform);
+}
 
 class DeviceIdentity {
+  /// The confirmed device id; the worker reads this key directly.
   static const _idKey = 'device_id';
   static const _userKey = 'device_user';
 
+  /// An id generated for a registration that has not succeeded yet, and the
+  /// user it was generated for.
+  static const _pendingIdKey = 'device_pending_id';
+  static const _pendingUserKey = 'device_pending_user';
+
   /// Returns this install's device id, registering a new device when none is
   /// stored or when the signed-in user has changed.
+  ///
+  /// The id is generated here and saved as pending before the insert, so a
+  /// retry after a failed or lost response re-sends the same id and never
+  /// creates a second device row. It is confirmed only after success.
   static Future<String> ensure(
-    SyncRepository r, {
+    DeviceRegistrar r, {
     required String platform,
     required String defaultName,
+    @visibleForTesting String Function()? newId,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final userId = Supabase.instance.client.auth.currentUser?.id;
+    final userId = r.currentUserId;
     if (userId == null) throw StateError('Not signed in');
     final id = prefs.getString(_idKey);
     if (id != null && prefs.getString(_userKey) == userId) return id;
-    final newId = await r.registerDevice(defaultName, platform);
-    await prefs.setString(_idKey, newId);
+
+    var pending = prefs.getString(_pendingIdKey);
+    if (pending == null || prefs.getString(_pendingUserKey) != userId) {
+      pending = (newId ?? const Uuid().v4)();
+      await prefs.setString(_pendingIdKey, pending);
+      await prefs.setString(_pendingUserKey, userId);
+    }
+    await r.registerDevice(pending, defaultName, platform);
+    await prefs.setString(_idKey, pending);
     await prefs.setString(_userKey, userId);
-    return newId;
+    await prefs.remove(_pendingIdKey);
+    await prefs.remove(_pendingUserKey);
+    return pending;
   }
 
   /// True for an upload error that by itself proves the stored device row is

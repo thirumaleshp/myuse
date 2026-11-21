@@ -150,8 +150,7 @@ Future<void> _start(List<String> args) async {
 Future<void> _syncCurrentSession(ProviderContainer container) async {
   try {
     if (Supabase.instance.client.auth.currentSession == null) return;
-    final service = await container.read(syncServiceProvider.future);
-    await service.syncNow();
+    await syncWithRecovery(container.read, container.invalidate);
     container.invalidate(dashboardDataProvider);
   } catch (e, st) {
     logError('Background sync failed', e, st);

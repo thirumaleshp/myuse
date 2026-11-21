@@ -183,8 +183,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
   /// Never throws: every failure is logged, so callers can fire-and-forget.
   Future<void> _sync() async {
     try {
-      final service = await ref.read(syncServiceProvider.future);
-      await service.syncNow();
+      await syncWithRecovery(ref.read, ref.invalidate);
       if (mounted) ref.invalidate(dashboardDataProvider);
     } catch (e, st) {
       logError('Sync failed', e, st);
@@ -198,7 +197,9 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     // Held for the gate's lifetime so the autoDispose provider is neither
     // disposed mid-load nor rebuilt on each resume.
     ref.listen(syncServiceProvider, (_, next) {
-      if (next.hasError) debugPrint('Device setup failed: ${next.error}');
+      if (next case AsyncError(:final error, :final stackTrace)) {
+        logError('Device setup failed', error, stackTrace);
+      }
     });
     final granted = _hasPermission;
     if (granted == null) {
