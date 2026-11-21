@@ -6,7 +6,14 @@ import 'device_identity.dart';
 
 /// What [SyncService] needs from the cloud; lets tests fake the network.
 abstract class UsageUploader {
-  Future<void> upsertDay(String deviceId, DateTime day, List<AppUsage> apps);
+  /// Uploads [apps] as [deviceId]'s totals for [day]. With [replace], server
+  /// rows of that device and day whose app is not in [apps] are deleted too.
+  Future<void> upsertDay(
+    String deviceId,
+    DateTime day,
+    List<AppUsage> apps, {
+    bool replace = false,
+  });
   Future<void> touchDevice(String deviceId);
 }
 
@@ -55,13 +62,18 @@ class SyncRepository implements UsageUploader, DeviceRegistrar {
         );
   }
 
+  /// With [replace] (Android, whose days are re-collected whole), the upsert
+  /// is followed by deleting the device's rows for [day] whose app is no
+  /// longer in [apps], so an app that dropped out doesn't linger. Windows
+  /// accumulates and never deletes.
   @override
   Future<void> upsertDay(
     String deviceId,
     DateTime day,
-    List<AppUsage> apps,
-  ) async {
-    if (apps.isEmpty) return;
+    List<AppUsage> apps, {
+    bool replace = false,
+  }) async {
+    if (apps.isEmpty && !replace) return;
     final payload = buildUpsertPayload(
       deviceId: deviceId,
       userId: _userId,
@@ -69,9 +81,22 @@ class SyncRepository implements UsageUploader, DeviceRegistrar {
       apps: apps,
     );
     try {
-      await _c
-          .from('app_usage')
-          .upsert(payload, onConflict: 'device_id,day,app_id');
+      if (payload.isNotEmpty) {
+        await _c
+            .from('app_usage')
+            .upsert(payload, onConflict: 'device_id,day,app_id');
+      }
+      if (replace) {
+        var stale = _c
+            .from('app_usage')
+            .delete()
+            .eq('device_id', deviceId)
+            .eq('day', dayKey(day));
+        if (apps.isNotEmpty) {
+          stale = stale.not('app_id', 'in', [for (final a in apps) a.appId]);
+        }
+        await stale;
+      }
     } on PostgrestException catch (e) {
       final forgot = await DeviceIdentity.forgetIfStale(
         e,

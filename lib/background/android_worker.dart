@@ -50,6 +50,7 @@ void androidWorkerDispatcher() {
         store: store,
         deviceId: deviceId,
         refreshLocal: androidRefreshLocal(store, collector, days: 2),
+        replaceDays: true,
       );
       try {
         await service.syncNow();

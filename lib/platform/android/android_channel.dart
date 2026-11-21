@@ -125,10 +125,13 @@ class AndroidCollector {
   }
 }
 
-/// The Android `refreshLocal` for SyncService: re-collects the last [days]
-/// days (today first) into [store] when usage access is granted. The worker
-/// uses 2; app open and resume use 7, since Android keeps about a week of
-/// events and a phone may not have synced for days.
+/// The Android `refreshLocal` for SyncService, when usage access is granted.
+///
+/// Today and yesterday are re-collected every time. An older day within the
+/// last [days] (the worker uses 2, app open and resume 7, since Android keeps
+/// about a week of events) is collected only when it has never been, or when
+/// it still hasn't been uploaded (collected mid-day while offline, so its tail
+/// is missing). Android trims old events, so an older day never shrinks.
 Future<void> Function() androidRefreshLocal(
   LocalStore store,
   AndroidCollector collector, {
@@ -136,12 +139,22 @@ Future<void> Function() androidRefreshLocal(
 }) => () async {
   if (!await collector.hasPermission()) return;
   final today = dayOf(DateTime.now());
+  final collected = await store.collectedDays();
+  final unsynced = (await store.unsyncedDays()).toSet();
   final wanted = [
     for (var i = 0; i < days; i++)
-      DateTime(today.year, today.month, today.day - i),
+      if (DateTime(today.year, today.month, today.day - i) case final day
+          when i < 2 || !collected.contains(day) || unsynced.contains(day))
+        day,
   ];
-  final collected = await collector.collectDays(wanted);
+  final usage = await collector.collectDays(wanted);
   for (final day in wanted) {
-    await store.replaceDay(day, collected[day] ?? const []);
+    await store.replaceDay(
+      day,
+      usage[day] ?? const [],
+      neverShrink: day.isBefore(
+        DateTime(today.year, today.month, today.day - 1),
+      ),
+    );
   }
 };

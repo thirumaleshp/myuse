@@ -120,6 +120,45 @@ void main() {
     expect(await store.unsyncedDays(), [d1, day]);
   });
 
+  group('replaceDay neverShrink', () {
+    const big = AppUsage(appId: 'a', appName: 'A', seconds: 50);
+    const small = AppUsage(appId: 'b', appName: 'B', seconds: 20);
+
+    test('keeps a larger stored day and leaves it clean', () async {
+      await store.replaceDay(day, [big]);
+      await store.markSynced(day);
+      expect(await store.replaceDay(day, [small], neverShrink: true), isFalse);
+      expect(await store.dayTotals(day), [big]);
+      expect(await store.unsyncedDays(), isEmpty);
+    });
+
+    test('takes a larger or equal total', () async {
+      await store.replaceDay(day, [small]);
+      expect(await store.replaceDay(day, [big], neverShrink: true), isTrue);
+      expect(await store.dayTotals(day), [big]);
+      const same = AppUsage(appId: 'c', appName: 'C', seconds: 50);
+      expect(await store.replaceDay(day, [same], neverShrink: true), isTrue);
+      expect(await store.dayTotals(day), [same]);
+    });
+
+    test('without it a day can shrink', () async {
+      await store.replaceDay(day, [big]);
+      expect(await store.replaceDay(day, [small]), isTrue);
+      expect(await store.dayTotals(day), [small]);
+    });
+  });
+
+  test('collectedDays lists every day with a record', () async {
+    final d1 = DateTime(2026, 11, 15);
+    expect(await store.collectedDays(), isEmpty);
+    await store.replaceDay(day, const [
+      AppUsage(appId: 'a', appName: 'A', seconds: 1),
+    ]);
+    await store.addDeltas([d('a', 1, at: d1)]);
+    await store.markSynced(d1);
+    expect(await store.collectedDays(), {d1, day});
+  });
+
   test('clearAll removes every day and dirty flag', () async {
     await store.addDeltas([d('a', 1), d('b', 2, at: DateTime(2026, 11, 16))]);
     await store.clearAll();

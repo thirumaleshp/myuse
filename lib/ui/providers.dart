@@ -62,6 +62,7 @@ final syncServiceProvider = FutureProvider.autoDispose<SyncService>((
     store: store,
     deviceId: deviceId,
     refreshLocal: refreshLocal,
+    replaceDays: Platform.isAndroid,
   );
 }, retry: _noRetry);
 

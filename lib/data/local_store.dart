@@ -91,8 +91,14 @@ class LocalStore {
   /// Makes [apps] the stored totals for [day] and flags it for sync. When
   /// they equal what is stored (same app ids, names and seconds, in any
   /// order) nothing is written and the dirty flag is left alone, so an
-  /// unchanged day is not uploaded again. Returns whether anything changed.
-  Future<bool> replaceDay(DateTime day, List<AppUsage> apps) async {
+  /// unchanged day is not uploaded again. With [neverShrink], a total below
+  /// the stored one is ignored too (Android trims old events, so an old day
+  /// re-collected late can come back partial). Returns whether it changed.
+  Future<bool> replaceDay(
+    DateTime day,
+    List<AppUsage> apps, {
+    bool neverShrink = false,
+  }) async {
     final k = dayKey(day);
     return _db.transaction((txn) async {
       final existing = await txn.query(
@@ -102,6 +108,14 @@ class LocalStore {
         whereArgs: [k],
       );
       if (_sameApps(existing, apps)) return false;
+      if (neverShrink) {
+        final stored = existing.fold<int>(
+          0,
+          (s, r) => s + (r['seconds'] as int),
+        );
+        final fresh = apps.fold<int>(0, (s, a) => s + a.seconds);
+        if (fresh < stored) return false;
+      }
       await txn.delete('usage', where: 'day = ?', whereArgs: [k]);
       for (final a in apps) {
         await txn.insert('usage', {
@@ -156,6 +170,12 @@ class LocalStore {
       orderBy: 'day ASC',
     );
     return [for (final r in rows) parseDayKey(r['day'] as String)];
+  }
+
+  /// Every day with a record (synced or not), i.e. collected at least once.
+  Future<Set<DateTime>> collectedDays() async {
+    final rows = await _db.query('day_state', columns: ['day']);
+    return {for (final r in rows) parseDayKey(r['day'] as String)};
   }
 
   /// Flags [day] as needing sync again.
