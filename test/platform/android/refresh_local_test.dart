@@ -9,7 +9,7 @@ class FakeCollector extends AndroidCollector {
   final bool granted;
   final collected = <DateTime>[];
 
-  /// Seconds of app 'a' per collected day; 10 unless set.
+  /// Seconds of app 'a' per collected day; 10 unless set, no usage when 0.
   final seconds = <DateTime, int>{};
   FakeCollector(this.granted);
 
@@ -21,7 +21,10 @@ class FakeCollector extends AndroidCollector {
     collected.addAll(days);
     return {
       for (final d in days)
-        d: [AppUsage(appId: 'a', appName: 'A', seconds: seconds[d] ?? 10)],
+        d: [
+          if ((seconds[d] ?? 10) > 0)
+            AppUsage(appId: 'a', appName: 'A', seconds: seconds[d] ?? 10),
+        ],
     };
   }
 }
@@ -93,6 +96,19 @@ void main() {
     final c = FakeCollector(true);
     await androidRefreshLocal(store, c, days: 7)();
     expect(c.collected, [...days.take(4), ...days.skip(5)]);
+  });
+
+  test('an older day with no usage is collected only once', () async {
+    final days = lastDays(7);
+    await androidRefreshLocal(
+      store,
+      FakeCollector(true)..seconds[days[3]] = 0,
+      days: 7,
+    )();
+    await syncAll();
+    final c = FakeCollector(true)..seconds[days[3]] = 0;
+    await androidRefreshLocal(store, c, days: 7)();
+    expect(c.collected, lastDays(2));
   });
 
   test('an older day not uploaded yet is collected again', () async {

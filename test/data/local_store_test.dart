@@ -96,6 +96,18 @@ void main() {
       expect(await store.replaceDay(day, const []), isFalse);
       expect(await store.unsyncedDays(), isEmpty);
     });
+
+    test('replacing with nothing records the day as collected', () async {
+      await store.replaceDay(day, const []);
+      expect(await store.collectedDays(), {day});
+      expect(await store.unsyncedDays(), isEmpty);
+    });
+
+    test('no change leaves a pending dirty flag set', () async {
+      await store.replaceDay(day, [slack]);
+      expect(await store.replaceDay(day, [slack]), isFalse);
+      expect(await store.unsyncedDays(), [day]);
+    });
   });
 
   test('unsynced day stays unsynced until marked', () async {

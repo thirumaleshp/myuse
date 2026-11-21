@@ -81,6 +81,11 @@ class LocalStore {
   static const markDirtySql =
       'INSERT OR REPLACE INTO day_state(day, dirty) VALUES(?, 1)';
 
+  /// Records [day] as collected without touching an existing dirty flag.
+  /// Android-reachable, so INSERT OR IGNORE rather than UPSERT.
+  static const _ensureDayStateSql =
+      'INSERT OR IGNORE INTO day_state(day, dirty) VALUES(?, 0)';
+
   /// Adds every delta's seconds (duplicates included) atomically.
   ///
   /// Windows-only (the tracker's flush), so the UPSERT below is safe: FFI
@@ -108,9 +113,10 @@ class LocalStore {
   /// Makes [apps] the stored totals for [day] and flags it for sync. When
   /// they equal what is stored (same app ids, names and seconds, in any
   /// order) nothing is written and the dirty flag is left alone, so an
-  /// unchanged day is not uploaded again. With [neverShrink], a total below
-  /// the stored one is ignored too (Android trims old events, so an old day
-  /// re-collected late can come back partial). Returns whether it changed.
+  /// unchanged day is not uploaded again (it is still recorded as collected:
+  /// a day with no usage has no rows to show it). With [neverShrink], a total
+  /// below the stored one is ignored too (Android trims old events, so an old
+  /// day re-collected late can come back partial). Returns whether it changed.
   Future<bool> replaceDay(
     DateTime day,
     List<AppUsage> apps, {
@@ -124,7 +130,10 @@ class LocalStore {
         where: 'day = ?',
         whereArgs: [k],
       );
-      if (_sameApps(existing, apps)) return false;
+      if (_sameApps(existing, apps)) {
+        await txn.rawInsert(_ensureDayStateSql, [k]);
+        return false;
+      }
       if (neverShrink) {
         final stored = existing.fold<int>(
           0,
