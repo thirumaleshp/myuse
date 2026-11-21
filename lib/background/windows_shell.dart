@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart';
 
+import '../core/error_capture.dart';
 import '../platform/windows/win_tracker.dart';
 
 const _autostartFlag = 'autostart_initialised';
@@ -112,7 +113,10 @@ Future<void> initWindowsShell({
     ),
   );
 
-  shell.timer = Timer.periodic(const Duration(minutes: 5), (_) => syncNow());
+  shell.timer = Timer.periodic(
+    const Duration(minutes: 5),
+    (_) => fireAndForget('Periodic sync', syncNow),
+  );
 
   await windowManager.waitUntilReadyToShow(null, () async {
     // The runner shows the window on the first frame unless --minimized is set;
@@ -147,30 +151,37 @@ class _WindowsShell with TrayListener, WindowListener {
   void onWindowFocus() => _shown();
 
   @override
-  void onWindowClose() => windowManager.hide();
+  void onWindowClose() =>
+      fireAndForget('Hiding window', () => windowManager.hide());
 
   @override
-  void onTrayIconMouseDown() => _open();
+  void onTrayIconMouseDown() => fireAndForget('Opening window', _open);
 
   @override
-  void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
+  void onTrayIconRightMouseDown() => fireAndForget(
+    'Showing tray menu',
+    () => trayManager.popUpContextMenu(),
+  );
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) {
     if (menuItem.key == 'open') {
-      _open();
+      fireAndForget('Opening window', _open);
     } else if (menuItem.key == 'quit') {
       if (_quitting) return;
       _quitting = true;
       timer?.cancel();
-      quitSequence(
-        stopTracker: tracker.stop,
-        syncNow: syncNow,
-        teardown: () async {
-          await trayManager.destroy();
-          await windowManager.setPreventClose(false);
-          await windowManager.destroy();
-        },
+      fireAndForget(
+        'Quit',
+        () => quitSequence(
+          stopTracker: tracker.stop,
+          syncNow: syncNow,
+          teardown: () async {
+            await trayManager.destroy();
+            await windowManager.setPreventClose(false);
+            await windowManager.destroy();
+          },
+        ),
       );
     }
   }

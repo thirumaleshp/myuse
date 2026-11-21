@@ -12,6 +12,7 @@ import 'app.dart';
 import 'background/android_worker.dart';
 import 'background/windows_shell.dart';
 import 'core/log.dart';
+import 'core/error_capture.dart';
 import 'data/local_store.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
@@ -31,11 +32,13 @@ Future<void> main(List<String> args) async {
     final route = PlatformDispatcher.instance.defaultRouteName;
     if (route.startsWith('/widget-config')) {
       WidgetsFlutterBinding.ensureInitialized();
+      installErrorCapture('widget-config');
       _runWidgetConfig(route);
       return;
     }
   }
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorCapture('app');
   try {
     await _start(args);
   } catch (e, st) {
@@ -51,7 +54,10 @@ void _runWidgetConfig(String route) {
   final parsed = WidgetConfigApp.parseRoute(route);
   if (parsed == null) {
     // The activity validates the id first, so this is not expected.
-    channel.invokeMethod<void>('finish', {'saved': false});
+    fireAndForget(
+      'Finishing widget config',
+      () => channel.invokeMethod<void>('finish', {'saved': false}),
+    );
     return;
   }
   runApp(

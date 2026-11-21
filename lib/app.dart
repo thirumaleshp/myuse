@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/log.dart';
+import 'core/error_capture.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
 import 'home_widgets/widget_providers.dart';
@@ -53,7 +54,10 @@ class _MyUseAppState extends State<MyUseApp> {
     if (Platform.isAndroid) {
       _signOutSub = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
         if (s.event == AuthChangeEvent.signedOut) {
-          publishSignedOut(HomeWidgetBridge());
+          fireAndForget(
+            'Publishing signed-out widgets',
+            () => publishSignedOut(HomeWidgetBridge()),
+          );
         }
       });
     }
@@ -131,7 +135,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     // Auto refresh is ours to run (session_refresh.dart). main() starts it,
     // but on Android a pause while signed out may have stopped it.
     _auth.startAutoRefresh();
-    _checkPermission();
+    fireAndForget('Permission check', _checkPermission);
   }
 
   @override
@@ -146,7 +150,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!Platform.isAndroid) return;
     if (state == AppLifecycleState.resumed) {
-      _onResume();
+      fireAndForget('Resume sync', _onResume);
     } else if (state == AppLifecycleState.paused) {
       _auth.stopAutoRefresh();
     }
@@ -174,7 +178,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     }
     if (!mounted) return;
     setState(() => _hasPermission = granted);
-    if (granted) _sync();
+    if (granted) fireAndForget('Sync', _sync);
   }
 
   /// Never throws: every failure is logged, so callers can fire-and-forget.
@@ -210,7 +214,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
         collector: ref.read(androidCollectorProvider),
         onGranted: () {
           setState(() => _hasPermission = true);
-          _sync();
+          fireAndForget('Sync', _sync);
         },
       );
     }

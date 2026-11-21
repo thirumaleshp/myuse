@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
 import '../data/sync_errors.dart';
+import '../core/error_capture.dart';
 import '../home_widgets/widget_providers.dart';
 import 'dashboard_data.dart';
 import 'device_detail_screen.dart';
@@ -45,7 +44,7 @@ Future<void> _syncAndReload(
   ref.invalidate(weekDataProvider);
   // Not awaited: the widgets shouldn't hold the spinner. It reuses the
   // reload above rather than fetching again. Never throws.
-  unawaited(publishWidgetsFromRef(ref));
+  fireAndForget('Widget publish', () => publishWidgetsFromRef(ref));
   if (!awaitReload) return;
   try {
     await ref.read(weekDataProvider.future);
