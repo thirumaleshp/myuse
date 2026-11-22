@@ -142,8 +142,11 @@ Future<void> _start(List<String> args) async {
       'myuse-sync',
       'sync',
       frequency: const Duration(minutes: 15),
-      constraints: Constraints(networkType: NetworkType.connected),
-      existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+      // No network constraint: offline, the task still refreshes this phone's
+      // numbers and the widget (publishing falls back to local totals). update,
+      // not keep, so a task already scheduled on the phone takes the new
+      // settings; keep would leave its old network constraint in place.
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
     );
   }
 

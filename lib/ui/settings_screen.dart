@@ -6,6 +6,7 @@ import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/log.dart';
+import '../platform/android/android_channel.dart';
 import 'dashboard_data.dart';
 import 'providers.dart';
 
@@ -37,17 +38,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool? _startAtLogin; // null until loaded.
   bool _signingOut = false;
 
+  /// Android: whether MyUse is exempt from battery optimisation; null until
+  /// loaded. Re-read on resume, after the user comes back from Settings.
+  bool? _batteryUnrestricted;
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
     if (Platform.isWindows) _loadStartup();
+    if (Platform.isAndroid) {
+      _loadBattery();
+      _lifecycle = AppLifecycleListener(onResume: _loadBattery);
+    }
     _loadName();
   }
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _name.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadBattery() async {
+    try {
+      final unrestricted = await AndroidBattery().isUnrestricted();
+      if (mounted) setState(() => _batteryUnrestricted = unrestricted);
+    } catch (e, st) {
+      logError('Reading battery optimisation failed', e, st);
+    }
+  }
+
+  Future<void> _openBatterySettings() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await AndroidBattery().openSettings();
+    } catch (e, st) {
+      logError('Opening battery settings failed', e, st);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open battery settings')),
+      );
+    }
   }
 
   Future<void> _loadStartup() async {
@@ -145,6 +177,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               title: const Text('Start at login'),
               value: _startAtLogin ?? false,
               onChanged: _startAtLogin == null ? null : _toggleStartup,
+            ),
+          if (Platform.isAndroid)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.battery_charging_full),
+              title: const Text('Background updates'),
+              subtitle: Text(switch (_batteryUnrestricted) {
+                null => 'Checking…',
+                true => 'Allowed. The widget and sync update on time.',
+                false =>
+                  'Battery optimisation can delay the widget and sync. '
+                      'Tap to allow MyUse.',
+              }),
+              trailing: _batteryUnrestricted == false
+                  ? const Icon(Icons.chevron_right)
+                  : null,
+              onTap: _batteryUnrestricted == false
+                  ? _openBatterySettings
+                  : null,
             ),
           const SizedBox(height: 24),
           FilledButton.tonalIcon(
