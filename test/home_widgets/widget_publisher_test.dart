@@ -91,7 +91,10 @@ void main() {
       rows: source.rows,
       now: now,
     );
-    expect(jsonDecode(bridge.data['widget_snapshot']!), expected);
+    expect(jsonDecode(bridge.data['widget_snapshot']!), {
+      ...expected,
+      'selfId': 'ph',
+    });
     expect(bridge.updates, 1);
     expect(source.range, (DateTime(2026, 11, 11), today));
   });
@@ -116,6 +119,31 @@ void main() {
     expect(secs(after, 'pc'), secs(before, 'pc'));
     expect(after['generatedAt'], before['generatedAt']);
     expect(bridge.updates, 2);
+  });
+
+  test('the offline fallback names this device too', () async {
+    await publish();
+    // A snapshot written before snapshots named the device.
+    final old =
+        jsonDecode(bridge.data['widget_snapshot']!) as Map<String, dynamic>
+          ..remove('selfId');
+    bridge.data['widget_snapshot'] = jsonEncode(old);
+    source.fail = true;
+    await publish();
+    expect(
+      (jsonDecode(bridge.data['widget_snapshot']!) as Map)['selfId'],
+      'ph',
+    );
+  });
+
+  test('no device id, no selfId', () async {
+    await publish(deviceId: null);
+    expect(
+      (jsonDecode(bridge.data['widget_snapshot']!) as Map).containsKey(
+        'selfId',
+      ),
+      isFalse,
+    );
   });
 
   test('fetch failure without previous writes nothing', () async {
@@ -204,14 +232,14 @@ void main() {
     test('online data is used without fetching again', () async {
       await publishWith(weekData());
       expect(source.range, isNull);
-      expect(
-        jsonDecode(bridge.data['widget_snapshot']!),
-        WidgetSnapshot.build(
+      expect(jsonDecode(bridge.data['widget_snapshot']!), {
+        ...WidgetSnapshot.build(
           devices: const [ph],
           rows: [row('ph', 'maps', 120)],
           now: now,
         ),
-      );
+        'selfId': 'ph',
+      });
     });
 
     test('offline data falls back to fetching', () async {

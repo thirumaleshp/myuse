@@ -77,3 +77,81 @@ fun resolveTextColor(bgArgb: Int, mode: String): Int = when (mode) {
     "dark" -> DARK
     else -> if (contrast(WHITE, bgArgb) >= contrast(DARK, bgArgb)) WHITE else DARK
 }
+
+// ---- This phone's own numbers ----
+
+private const val TOP_N = 5
+private const val WEEK_DAYS = 7
+
+/** This phone's usage today, read on the phone when a widget redraws. [apps] is sorted by seconds, highest first. */
+data class SelfToday(val day: LocalDate, val readAtMillis: Long, val apps: List<AppTime>)
+
+/**
+ * [s] with this phone's numbers replaced by [fresh], so its row stays current when no publish has
+ * run: the background sync can be delayed for hours, or skipped while offline or by battery
+ * saving. Mirrors the app's offline fallback (WidgetSnapshot.withLocalTotals): on a new day every
+ * other device starts at 0 and the week moves on to end today, since their numbers for today are
+ * not known yet. The header time becomes the moment [fresh] was read.
+ *
+ * Unchanged when there is nothing to apply: no [fresh], a signed-out snapshot, no selfId or no
+ * such device, no readable day, a snapshot from a later day than [fresh] (the clock moved back),
+ * or a same-day snapshot generated after [fresh] was read (it is newer).
+ */
+fun withSelfToday(s: Snapshot, fresh: SelfToday?): Snapshot {
+    if (fresh == null || s.signedOut) return s
+    val selfId = s.selfId ?: return s
+    if (s.devices.none { it.id == selfId }) return s
+    val snapDay = try {
+        s.day?.let { LocalDate.parse(it) }
+    } catch (_: Exception) {
+        null
+    } ?: return s
+    if (snapDay.isAfter(fresh.day)) return s
+    val newDay = snapDay.isBefore(fresh.day)
+    if (!newDay && (s.generatedAtMillis ?: 0L) > fresh.readAtMillis) return s
+
+    val total = fresh.apps.sumOf { it.seconds }
+    val todayKey = fresh.day.toString()
+
+    val devices = s.devices.map { d ->
+        when {
+            d.id == selfId -> d.copy(todaySeconds = total)
+            newDay -> d.copy(todaySeconds = 0)
+            else -> d
+        }
+    }
+
+    val week = if (newDay) {
+        val oldWeek = s.week.toMap()
+        (WEEK_DAYS - 1 downTo 0).map { i ->
+            val key = fresh.day.minusDays(i.toLong()).toString()
+            key to (oldWeek[key] ?: s.devices.associate { it.id to 0 })
+        }
+    } else {
+        s.week
+    }.map { (day, byDevice) -> if (day == todayKey) day to (byDevice + (selfId to total)) else day to byDevice }
+
+    val byDevice = LinkedHashMap<String, List<AppTime>>()
+    for ((id, apps) in s.topAppsByDevice) byDevice[id] = if (newDay) emptyList() else apps
+    byDevice[selfId] = fresh.apps.take(TOP_N).map { AppTime(it.appName, null, it.seconds) }
+
+    // Each device's top N holds every app of the overall top N, so merging them is exact.
+    val platformById = devices.associate { it.id to it.platform }
+    val all = byDevice.flatMap { (id, apps) -> apps.map { id to it } }
+        .sortedWith(
+            compareByDescending<Pair<String, AppTime>> { it.second.seconds }
+                .thenBy { it.second.appName }
+                .thenBy { it.first },
+        )
+        .take(TOP_N)
+        .map { (id, a) -> AppTime(a.appName, platformById[id], a.seconds) }
+
+    return s.copy(
+        day = todayKey,
+        generatedAtMillis = fresh.readAtMillis,
+        devices = devices,
+        week = week,
+        topAppsAll = all,
+        topAppsByDevice = byDevice,
+    )
+}

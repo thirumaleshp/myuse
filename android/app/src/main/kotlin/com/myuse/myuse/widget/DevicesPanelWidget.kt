@@ -34,6 +34,8 @@ import androidx.glance.text.Text
 import es.antonborri.home_widget.HomeWidgetGlanceState
 import es.antonborri.home_widget.HomeWidgetGlanceStateDefinition
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** 2×4: devices on the left; a 7-day graph or the top 3 apps on the right. */
@@ -45,9 +47,14 @@ class DevicesPanelWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        // This phone's own numbers, read when the widget updates (every 30 minutes, at midnight,
+        // after a publish), so its row is current even when the background sync has not run. A
+        // session that is still running reuses this reading; withSelfToday then prefers a newer
+        // snapshot.
+        val fresh = withContext(Dispatchers.IO) { readSelfToday(context) }
         provideContent {
             val prefs = currentState<HomeWidgetGlanceState>().preferences
-            val snapshot = parseSnapshot(prefs.stringOrNull(SNAPSHOT_KEY))
+            val snapshot = parseSnapshot(prefs.stringOrNull(SNAPSHOT_KEY))?.let { withSelfToday(it, fresh) }
             val config = parseConfig(prefs.stringOrNull(configKey(appWidgetId)))
             GlanceTheme {
                 val colors = resolveColors(config)

@@ -53,6 +53,11 @@ Future<void> publishSnapshot({
       snapshot = await _offlineSnapshot(bridge, store, deviceId, t);
     }
     if (snapshot == null) return;
+    // Names this phone's row, so the widget can refresh it on its own from
+    // the phone's usage when no publish has run for a while.
+    if (deviceId != null && snapshot['signedOut'] != true) {
+      snapshot = {...snapshot, 'selfId': deviceId};
+    }
     if (!isSignedIn()) {
       debugPrint('Signed out during widget publish; not writing');
       return;
