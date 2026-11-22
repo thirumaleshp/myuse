@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/log.dart';
 import '../ui/dashboard_data.dart';
 import '../ui/providers.dart';
 import 'widget_bridge.dart';
@@ -32,8 +32,18 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
     String? deviceId;
     try {
       deviceId = await ref.read(deviceIdProvider.future);
-    } catch (_) {
+    } catch (e, st) {
+      logError('Widget publish: no device id', e, st);
       deviceId = null;
+    }
+    // The dashboard's (possibly just reloaded) data, so the snapshot doesn't
+    // fetch the same rows again. If it is offline or missing, publishSnapshot
+    // tries its own fetch and then falls back to local totals.
+    WeekData? week;
+    try {
+      week = await ref.read(weekDataProvider.future);
+    } catch (e, st) {
+      logError('Widget publish: no dashboard data', e, st);
     }
     // Reading through a disposed widget's ref throws; caught below.
     await publishSnapshot(
@@ -42,8 +52,9 @@ Future<void> publishWidgetsFromRef(WidgetRef ref) async {
       store: ref.read(localStoreProvider),
       deviceId: deviceId,
       isSignedIn: ref.read(isSignedInProvider),
+      week: week,
     );
-  } catch (e) {
-    debugPrint('Widget publish failed: $e');
+  } catch (e, st) {
+    logError('Widget publish failed', e, st);
   }
 }

@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../core/log.dart';
+import '../core/error_capture.dart';
 import '../data/local_store.dart';
 import '../data/session_refresh.dart';
 import '../data/sync_repository.dart';
@@ -21,6 +23,7 @@ const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 void androidWorkerDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
+    installErrorCapture('worker');
     if (_supabaseUrl.isEmpty || _supabaseAnonKey.isEmpty) return true;
     try {
       await Supabase.initialize(
@@ -49,11 +52,12 @@ void androidWorkerDispatcher() {
         store: store,
         deviceId: deviceId,
         refreshLocal: androidRefreshLocal(store, collector, days: 2),
+        replaceDays: true,
       );
       try {
         await service.syncNow();
-      } catch (e) {
-        debugPrint('Background sync failed: $e');
+      } catch (e, st) {
+        logError('Background sync failed', e, st);
       }
       // Also after a failed sync: publish falls back to local totals offline.
       // It never throws.
@@ -64,8 +68,8 @@ void androidWorkerDispatcher() {
         deviceId: deviceId,
         isSignedIn: () => client.auth.currentSession != null,
       );
-    } catch (e) {
-      debugPrint('Background sync failed: $e');
+    } catch (e, st) {
+      logError('Background sync failed', e, st);
     }
     return true;
   });

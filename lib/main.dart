@@ -11,6 +11,8 @@ import 'package:workmanager/workmanager.dart';
 import 'app.dart';
 import 'background/android_worker.dart';
 import 'background/windows_shell.dart';
+import 'core/log.dart';
+import 'core/error_capture.dart';
 import 'data/local_store.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
@@ -30,15 +32,17 @@ Future<void> main(List<String> args) async {
     final route = PlatformDispatcher.instance.defaultRouteName;
     if (route.startsWith('/widget-config')) {
       WidgetsFlutterBinding.ensureInitialized();
+      installErrorCapture('widget-config');
       _runWidgetConfig(route);
       return;
     }
   }
   WidgetsFlutterBinding.ensureInitialized();
+  installErrorCapture('app');
   try {
     await _start(args);
-  } catch (e) {
-    debugPrint("Startup failed: $e");
+  } catch (e, st) {
+    logError('Startup failed', e, st);
     runApp(MissingConfigApp(message: "MyUse couldn't start: $e"));
     await _showWindowAfterFailure();
   }
@@ -50,7 +54,10 @@ void _runWidgetConfig(String route) {
   final parsed = WidgetConfigApp.parseRoute(route);
   if (parsed == null) {
     // The activity validates the id first, so this is not expected.
-    channel.invokeMethod<void>('finish', {'saved': false});
+    fireAndForget(
+      'Finishing widget config',
+      () => channel.invokeMethod<void>('finish', {'saved': false}),
+    );
     return;
   }
   runApp(
@@ -90,6 +97,7 @@ Future<void> _start(List<String> args) async {
   // Store and tracker come up before Supabase so a Supabase failure can't
   // stop local tracking.
   final store = await LocalStore.open();
+  await removeLegacyDashCache();
   WinTracker? tracker;
   if (Platform.isWindows) {
     // Tracking is independent of auth: signing out stops syncing only.
@@ -124,7 +132,7 @@ Future<void> _start(List<String> args) async {
     await initWindowsShell(
       tracker: tracker,
       syncNow: () => _syncCurrentSession(container),
-      onShown: () => container.invalidate(dashboardDataProvider),
+      onShown: () => container.invalidate(weekDataProvider),
       args: args,
     );
   }
@@ -134,8 +142,11 @@ Future<void> _start(List<String> args) async {
       'myuse-sync',
       'sync',
       frequency: const Duration(minutes: 15),
-      constraints: Constraints(networkType: NetworkType.connected),
-      existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+      // No network constraint: offline, the task still refreshes this phone's
+      // numbers and the widget (publishing falls back to local totals). update,
+      // not keep, so a task already scheduled on the phone takes the new
+      // settings; keep would leave its old network constraint in place.
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
     );
   }
 
@@ -149,10 +160,9 @@ Future<void> _start(List<String> args) async {
 Future<void> _syncCurrentSession(ProviderContainer container) async {
   try {
     if (Supabase.instance.client.auth.currentSession == null) return;
-    final service = await container.read(syncServiceProvider.future);
-    await service.syncNow();
-    container.invalidate(dashboardDataProvider);
-  } catch (e) {
-    debugPrint('Background sync failed: $e');
+    await syncWithRecovery(container.read, container.invalidate);
+    container.invalidate(weekDataProvider);
+  } catch (e, st) {
+    logError('Background sync failed', e, st);
   }
 }

@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/day.dart';
+import '../core/log.dart';
 import '../core/models.dart';
 import '../core/summary.dart';
 import '../data/sync_repository.dart';
@@ -72,6 +72,43 @@ class DashboardData {
   DashboardSummary get summary => summarize(rows, devices, from: from, to: to);
 }
 
+/// Devices and the last 7 days of rows, fetched once and shared by both
+/// dashboard ranges and the widget snapshot.
+class WeekData {
+  /// The inclusive range: 6 days ago through [to] (today when fetched).
+  final DateTime from;
+  final DateTime to;
+  final List<DeviceInfo> devices;
+  final List<UsageRow> rows;
+
+  /// True when the cloud fetch failed and cached data is shown.
+  final bool offline;
+
+  const WeekData({
+    required this.from,
+    required this.to,
+    required this.devices,
+    required this.rows,
+    required this.offline,
+  });
+
+  /// The dashboard view of [range]: the whole week, or its last day.
+  DashboardData forRange(DashRange range) {
+    final start = range == DashRange.week ? from : to;
+    return DashboardData(
+      range: range,
+      from: start,
+      to: to,
+      devices: devices,
+      rows: [
+        for (final r in rows)
+          if (!dayOf(r.day).isBefore(start) && !dayOf(r.day).isAfter(to)) r,
+      ],
+      offline: offline,
+    );
+  }
+}
+
 /// Inclusive day range: today, or the last 7 days including today.
 (DateTime, DateTime) rangeBounds(DashRange range, DateTime now) {
   final today = dayOf(now);
@@ -81,7 +118,45 @@ class DashboardData {
   return (from, today);
 }
 
-String _cacheKey(DashRange r) => 'dash_cache_${r.name}';
+/// Where the cache lived before it moved to [LocalStore.writeDashCache].
+const _legacyCacheKeys = ['dash_cache_today', 'dash_cache_week'];
+
+/// Removes the old SharedPreferences copies of the cache, if any are left.
+/// Never throws.
+Future<void> removeLegacyDashCache() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in _legacyCacheKeys) {
+      if (prefs.containsKey(key)) await prefs.remove(key);
+    }
+  } catch (e, st) {
+    logError('Removing the old dashboard cache failed', e, st);
+  }
+}
+
+/// The signed-in user's cached dashboard JSON; null when there is none or it
+/// can't be read.
+Future<String?> _readCache(Ref ref) async {
+  try {
+    final userId = ref.read(currentUserIdProvider)();
+    if (userId == null) return null;
+    return await ref.read(localStoreProvider).readDashCache(userId);
+  } catch (e, st) {
+    logError('Reading the dashboard cache failed', e, st);
+    return null;
+  }
+}
+
+/// Best effort: caches [json] for the signed-in user (skipped if unchanged).
+Future<void> _writeCache(Ref ref, String json) async {
+  try {
+    final userId = ref.read(currentUserIdProvider)();
+    if (userId == null) return;
+    await ref.read(localStoreProvider).writeDashCache(userId, json);
+  } catch (e, st) {
+    logError('Caching dashboard data failed', e, st);
+  }
+}
 
 String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
     jsonEncode({
@@ -107,67 +182,60 @@ String encodeCache(List<DeviceInfo> devices, List<UsageRow> rows) =>
     });
 
 (List<DeviceInfo>, List<UsageRow>) decodeCache(String json) {
-  final m = jsonDecode(json) as Map<String, dynamic>;
-  final devices = [
-    for (final d in m['devices'] as List)
-      DeviceInfo(
-        id: d['id'] as String,
-        name: d['name'] as String,
-        platform: d['platform'] as String,
-        lastSeenAt: d['last_seen_at'] == null
-            ? null
-            : DateTime.parse(d['last_seen_at'] as String),
-      ),
-  ];
-  final rows = [
-    for (final r in m['rows'] as List)
-      UsageRow(
-        deviceId: r['device_id'] as String,
-        day: parseDayKey(r['day'] as String),
-        appId: r['app_id'] as String,
-        appName: r['app_name'] as String,
-        seconds: r['seconds'] as int,
-      ),
-  ];
-  return (devices, rows);
+  try {
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    return (
+      SyncRepository.parseDevices(m['devices'] as List),
+      SyncRepository.parseUsageRows(m['rows'] as List),
+    );
+  } catch (e, st) {
+    logError('Ignoring unreadable dashboard cache', e, st);
+    return (const <DeviceInfo>[], const <UsageRow>[]);
+  }
 }
 
-final dashboardDataProvider = FutureProvider.autoDispose
-    .family<DashboardData, DashRange>((ref, range) async {
-      final (from, to) = rangeBounds(range, DateTime.now());
-      final source = ref.watch(dashboardSourceProvider);
-      try {
-        final devices = await source.fetchDevices();
-        final rows = await source.fetchRows(from, to);
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_cacheKey(range), encodeCache(devices, rows));
-        } catch (_) {
-          // Caching is best effort.
-        }
-        return DashboardData(
-          range: range,
-          from: from,
-          to: to,
-          devices: devices,
-          rows: rows,
-          offline: false,
-        );
-      } catch (_) {
-        final prefs = await SharedPreferences.getInstance();
-        final cached = prefs.getString(_cacheKey(range));
-        if (cached == null) rethrow;
-        final (devices, rows) = decodeCache(cached);
-        return DashboardData(
-          range: range,
-          from: from,
-          to: to,
-          devices: devices,
-          rows: await _withLocalRows(ref, rows, from, to),
-          offline: true,
-        );
-      }
-    });
+/// Fetches devices and the 7-day rows once for the whole dashboard (and the
+/// widget snapshot). When the fetch fails, the cached copy is used with this
+/// device's rows replaced by its local totals. Invalidate this to reload.
+///
+/// Never retried: with no cache the failure must reach the dashboard and the
+/// widget publisher (which then falls back to local totals) right away.
+final weekDataProvider = FutureProvider.autoDispose<WeekData>((ref) async {
+  final (from, to) = rangeBounds(DashRange.week, DateTime.now());
+  final source = ref.watch(dashboardSourceProvider);
+  try {
+    final devices = await source.fetchDevices();
+    final rows = await source.fetchRows(from, to);
+    await _writeCache(ref, encodeCache(devices, rows));
+    return WeekData(
+      from: from,
+      to: to,
+      devices: devices,
+      rows: rows,
+      offline: false,
+    );
+  } catch (e, st) {
+    logError('Dashboard fetch failed, trying the cache', e, st);
+    final cached = await _readCache(ref);
+    if (cached == null) rethrow;
+    final (devices, rows) = decodeCache(cached);
+    return WeekData(
+      from: from,
+      to: to,
+      devices: devices,
+      rows: await _withLocalRows(ref, rows, from, to),
+      offline: true,
+    );
+  }
+}, retry: noRetry);
+
+/// One dashboard range, derived synchronously from [weekDataProvider] (so
+/// switching tabs never fetches). To reload, invalidate [weekDataProvider].
+final dashboardDataProvider = Provider.autoDispose
+    .family<AsyncValue<DashboardData>, DashRange>(
+      (ref, range) =>
+          ref.watch(weekDataProvider).whenData((w) => w.forRange(range)),
+    );
 
 /// Replaces this device's cached rows with the local store's day totals.
 /// If the device id or local store is unavailable, the cache is used as is.
@@ -199,8 +267,8 @@ Future<List<UsageRow>> _withLocalRows(
       }
     }
     return [...cached.where((r) => r.deviceId != deviceId), ...local];
-  } catch (e) {
-    debugPrint('Merging local rows failed: $e');
+  } catch (e, st) {
+    logError('Merging local rows failed', e, st);
     return cached;
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,13 +21,21 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class FakeSource implements DashboardSource {
   final List<DeviceInfo> devices;
   final List<UsageRow> rows;
+  int deviceFetches = 0;
+  final rowFetches = <(DateTime, DateTime)>[];
   FakeSource(this.devices, this.rows);
 
   @override
-  Future<List<DeviceInfo>> fetchDevices() async => devices;
+  Future<List<DeviceInfo>> fetchDevices() async {
+    deviceFetches++;
+    return devices;
+  }
 
   @override
-  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async => rows;
+  Future<List<UsageRow>> fetchRows(DateTime from, DateTime to) async {
+    rowFetches.add((from, to));
+    return rows;
+  }
 }
 
 class ThrowingSource implements DashboardSource {
@@ -65,11 +75,16 @@ final _rows = [
 ];
 
 Widget _app(DashboardSource source) => ProviderScope(
-  overrides: [dashboardSourceProvider.overrideWithValue(source)],
+  overrides: [
+    dashboardSourceProvider.overrideWithValue(source),
+    // Signed out: no per-user cache is read or written.
+    currentUserIdProvider.overrideWithValue(() => null),
+  ],
   child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
 );
 
 void main() {
+  _cacheTests();
   _localTests();
   _refreshButtonTest();
   _publishTests();
@@ -105,16 +120,75 @@ void main() {
     expect(find.text('synced 2 min ago'), findsOneWidget);
     expect(find.text('synced never'), findsOneWidget);
   });
+}
 
-  testWidgets('offline shows cached data and banner', (tester) async {
-    SharedPreferences.setMockInitialValues({
-      'dash_cache_today': encodeCache(_devices, _rows),
-    });
-    await tester.pumpWidget(_app(ThrowingSource()));
-    await tester.pumpAndSettle();
+/// Lets real (FFI database) async work finish between frames.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+}
+
+/// A store whose dashboard cache holds [_devices]/[_rows] for [cachedFor].
+Future<LocalStore> _storeWithCache(
+  WidgetTester tester, {
+  String? cachedFor,
+}) async {
+  sqfliteFfiInit();
+  late LocalStore store;
+  await tester.runAsync(() async {
+    store = await LocalStore.open(path: inMemoryDatabasePath);
+    if (cachedFor != null) {
+      await store.writeDashCache(cachedFor, encodeCache(_devices, _rows));
+    }
+  });
+  return store;
+}
+
+Widget _appWithStore(
+  DashboardSource source,
+  LocalStore store, {
+  String user = 'u1',
+}) => ProviderScope(
+  overrides: [
+    dashboardSourceProvider.overrideWithValue(source),
+    localStoreProvider.overrideWithValue(store),
+    currentUserIdProvider.overrideWithValue(() => user),
+  ],
+  child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
+);
+
+void _cacheTests() {
+  testWidgets("offline shows the user's cached data and banner", (
+    tester,
+  ) async {
+    final store = await _storeWithCache(tester, cachedFor: 'u1');
+    await tester.pumpWidget(_appWithStore(ThrowingSource(), store));
+    await _settle(tester);
     expect(find.text('Offline — showing last synced data'), findsOneWidget);
     expect(find.text('1h 30m'), findsOneWidget);
     expect(find.text('chrome.exe'), findsOneWidget);
+  });
+
+  testWidgets("offline never shows another user's cache", (tester) async {
+    final store = await _storeWithCache(tester, cachedFor: 'u2');
+    await tester.pumpWidget(_appWithStore(ThrowingSource(), store));
+    await _settle(tester);
+    expect(find.text('Offline — showing last synced data'), findsNothing);
+    expect(find.text('chrome.exe'), findsNothing);
+    expect(find.text('1h 30m'), findsNothing);
+  });
+
+  testWidgets('a successful load caches the week for the user', (tester) async {
+    final store = await _storeWithCache(tester);
+    await tester.pumpWidget(_appWithStore(FakeSource(_devices, _rows), store));
+    await _settle(tester);
+    String? cached;
+    await tester.runAsync(() async => cached = await store.readDashCache('u1'));
+    expect(cached, encodeCache(_devices, _rows));
   });
 }
 
@@ -122,16 +196,11 @@ void _localTests() {
   testWidgets('offline replaces this device rows with local totals', (
     tester,
   ) async {
-    sqfliteFfiInit();
-    late LocalStore store;
+    final store = await _storeWithCache(tester, cachedFor: 'u1');
     await tester.runAsync(() async {
-      store = await LocalStore.open(path: inMemoryDatabasePath);
       await store.replaceDay(_today, [
         const AppUsage(appId: 'code.exe', appName: 'code.exe', seconds: 600),
       ]);
-    });
-    SharedPreferences.setMockInitialValues({
-      'dash_cache_today': encodeCache(_devices, _rows),
     });
     await tester.pumpWidget(
       ProviderScope(
@@ -139,16 +208,12 @@ void _localTests() {
           dashboardSourceProvider.overrideWithValue(ThrowingSource()),
           deviceIdProvider.overrideWith((ref) => 'pc'),
           localStoreProvider.overrideWithValue(store),
+          currentUserIdProvider.overrideWithValue(() => 'u1'),
         ],
         child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
       ),
     );
-    for (var i = 0; i < 20; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
+    await _settle(tester);
     expect(find.text('Offline — showing last synced data'), findsOneWidget);
     // Local pc 10m + cached ph 30m; the stale cached pc 1h is gone.
     expect(find.text('40m'), findsOneWidget);
@@ -211,6 +276,7 @@ void _refreshButtonTest() {
         overrides: [
           dashboardSourceProvider.overrideWithValue(source),
           syncServiceProvider.overrideWith((ref) async => sync),
+          currentUserIdProvider.overrideWithValue(() => null),
         ],
         child: MaterialApp(theme: lightTheme, home: const DashboardScreen()),
       ),
@@ -250,12 +316,15 @@ class _FakeBridge implements WidgetBridge {
 }
 
 class _FailingSync implements SyncService {
+  final Object error;
   int calls = 0;
+
+  _FailingSync([Object? error]) : error = error ?? Exception('offline');
 
   @override
   Future<void> syncNow() async {
     calls++;
-    throw Exception('offline');
+    throw error;
   }
 
   @override
@@ -267,6 +336,7 @@ void _publishTests() {
     WidgetTester tester,
     SyncService sync, {
     bool android = true,
+    FakeSource? source,
   }) async {
     SharedPreferences.setMockInitialValues({});
     sqfliteFfiInit();
@@ -279,9 +349,10 @@ void _publishTests() {
       ProviderScope(
         overrides: [
           dashboardSourceProvider.overrideWithValue(
-            FakeSource(_devices, _rows),
+            source ?? FakeSource(_devices, _rows),
           ),
           syncServiceProvider.overrideWith((ref) async => sync),
+          currentUserIdProvider.overrideWithValue(() => null),
           deviceIdProvider.overrideWith((ref) => 'pc'),
           localStoreProvider.overrideWithValue(store),
           widgetBridgeProvider.overrideWithValue(bridge),
@@ -314,6 +385,41 @@ void _publishTests() {
     expect(sync.calls, 1);
     expect(bridge.writes, ['widget_snapshot']);
     expect(bridge.updates, 1);
+  });
+
+  testWidgets('one week fetch serves both tabs and the widgets', (
+    tester,
+  ) async {
+    final source = FakeSource(_devices, _rows);
+    final bridge = await pumpWithBridge(tester, CountingSync(), source: source);
+    final week = (DateTime(_today.year, _today.month, _today.day - 6), _today);
+    expect(source.deviceFetches, 1);
+    expect(source.rowFetches, [week]);
+
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    expect(source.rowFetches, [week]);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(bridge.writes, ['widget_snapshot']);
+    expect(source.deviceFetches, 2);
+    expect(source.rowFetches, [week, week]);
+  });
+
+  testWidgets('a failed refresh names the reason in the snackbar', (
+    tester,
+  ) async {
+    await pumpWithBridge(
+      tester,
+      _FailingSync(const SocketException('Failed host lookup')),
+    );
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Sync failed: no network — showing last data'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('refresh does not publish off Android', (tester) async {

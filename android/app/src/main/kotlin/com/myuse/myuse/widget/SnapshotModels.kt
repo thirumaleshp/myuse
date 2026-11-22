@@ -21,6 +21,8 @@ data class Snapshot(
     val week: List<Pair<String, Map<String, Int>>>,
     val topAppsAll: List<AppTime>,
     val topAppsByDevice: Map<String, List<AppTime>>,
+    /** This phone's device id, so the widget can refresh its row on its own. */
+    val selfId: String? = null,
 )
 
 data class WidgetConfig(
@@ -117,6 +119,7 @@ fun parseSnapshot(json: String?): Snapshot? {
             week = week,
             topAppsAll = parseApps(root.optJSONArray("topAppsAll"), true),
             topAppsByDevice = byDevice,
+            selfId = root.strOrNull("selfId"),
         )
     } catch (_: Exception) {
         null

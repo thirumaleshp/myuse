@@ -91,7 +91,10 @@ void main() {
       rows: source.rows,
       now: now,
     );
-    expect(jsonDecode(bridge.data['widget_snapshot']!), expected);
+    expect(jsonDecode(bridge.data['widget_snapshot']!), {
+      ...expected,
+      'selfId': 'ph',
+    });
     expect(bridge.updates, 1);
     expect(source.range, (DateTime(2026, 11, 11), today));
   });
@@ -118,10 +121,51 @@ void main() {
     expect(bridge.updates, 2);
   });
 
+  test('the offline fallback names this device too', () async {
+    await publish();
+    // A snapshot written before snapshots named the device.
+    final old =
+        jsonDecode(bridge.data['widget_snapshot']!) as Map<String, dynamic>
+          ..remove('selfId');
+    bridge.data['widget_snapshot'] = jsonEncode(old);
+    source.fail = true;
+    await publish();
+    expect(
+      (jsonDecode(bridge.data['widget_snapshot']!) as Map)['selfId'],
+      'ph',
+    );
+  });
+
+  test('no device id, no selfId', () async {
+    await publish(deviceId: null);
+    expect(
+      (jsonDecode(bridge.data['widget_snapshot']!) as Map).containsKey(
+        'selfId',
+      ),
+      isFalse,
+    );
+  });
+
   test('fetch failure without previous writes nothing', () async {
     source.fail = true;
     await publish();
     expect(bridge.data, isEmpty);
+    expect(bridge.updates, 0);
+  });
+
+  test('corrupt previous snapshot is logged and nothing is written', () async {
+    bridge.data['widget_snapshot'] = '{not json';
+    source.fail = true;
+    await publish();
+    expect(bridge.data['widget_snapshot'], '{not json');
+    expect(bridge.updates, 0);
+  });
+
+  test('non-object previous snapshot writes nothing', () async {
+    bridge.data['widget_snapshot'] = '[1,2]';
+    source.fail = true;
+    await publish();
+    expect(bridge.data['widget_snapshot'], '[1,2]');
     expect(bridge.updates, 0);
   });
 
@@ -164,6 +208,49 @@ void main() {
     await publish();
     expect(bridge.data['widget_snapshot'], marker);
     expect(bridge.updates, 1);
+  });
+
+  group('with the dashboard week data', () {
+    Future<void> publishWith(WeekData week) => publishSnapshot(
+      bridge: bridge,
+      source: source,
+      store: store,
+      deviceId: 'ph',
+      now: () => now,
+      isSignedIn: () => signedIn,
+      week: week,
+    );
+
+    WeekData weekData({bool offline = false, DateTime? to}) => WeekData(
+      from: DateTime(2026, 11, 11),
+      to: to ?? today,
+      devices: const [ph],
+      rows: [row('ph', 'maps', 120)],
+      offline: offline,
+    );
+
+    test('online data is used without fetching again', () async {
+      await publishWith(weekData());
+      expect(source.range, isNull);
+      expect(jsonDecode(bridge.data['widget_snapshot']!), {
+        ...WidgetSnapshot.build(
+          devices: const [ph],
+          rows: [row('ph', 'maps', 120)],
+          now: now,
+        ),
+        'selfId': 'ph',
+      });
+    });
+
+    test('offline data falls back to fetching', () async {
+      await publishWith(weekData(offline: true));
+      expect(source.range, (DateTime(2026, 11, 11), today));
+    });
+
+    test("another day's data falls back to fetching", () async {
+      await publishWith(weekData(to: DateTime(2026, 11, 16)));
+      expect(source.range, (DateTime(2026, 11, 11), today));
+    });
   });
 
   test('reads the clock once per publish', () async {

@@ -31,11 +31,48 @@ const _processQueryLimitedInformation = 0x1000;
 /// Exe path -> display name.
 final Map<String, String> _nameCache = {};
 
+/// The last foreground window's exe path.
+final _exePaths = ExePathCache();
+
+/// Remembers the exe path of the last (window, process) pair, so a window
+/// that stays in front isn't re-opened with OpenProcess on every tick.
+class ExePathCache {
+  int? _hwnd;
+  int? _pid;
+  String? _path;
+
+  /// The path for ([hwnd], [pid]); [resolve] runs only when either differs
+  /// from the last call or the last lookup failed.
+  String? lookup(int hwnd, int pid, String? Function() resolve) {
+    if (hwnd == _hwnd && pid == _pid && _path != null) return _path;
+    _hwnd = hwnd;
+    _pid = pid;
+    return _path = resolve();
+  }
+}
+
+const _smallPathChars = 1024;
+const _largePathChars = 32768;
+
+/// Reads an image path with a 1024-char buffer, retrying once with 32768
+/// chars only when [query] fails with ERROR_INSUFFICIENT_BUFFER.
+String? queryImagePath(
+  ({String? path, int error}) Function(int capacity) query,
+) {
+  final first = query(_smallPathChars);
+  if (first.path != null) return first.path;
+  if (first.error != ERROR_INSUFFICIENT_BUFFER) return null;
+  return query(_largePathChars).path;
+}
+
 ForegroundSample probeForeground() {
   final idleMs = _idleMs();
   final hwnd = GetForegroundWindow();
   if (hwnd == 0) return ForegroundSample.none(idleMs: idleMs);
-  final path = _exePathOf(hwnd);
+  final pid = _pidOf(hwnd);
+  final path = pid == 0
+      ? null
+      : _exePaths.lookup(hwnd, pid, () => _exePathOf(pid));
   if (path == null) {
     return ForegroundSample(appId: null, appName: null, idleMs: idleMs);
   }
@@ -60,25 +97,37 @@ int _idleMs() {
   }
 }
 
-String? _exePathOf(int hwnd) {
+int _pidOf(int hwnd) {
   final pid = calloc<Uint32>();
   try {
     GetWindowThreadProcessId(hwnd, pid);
-    if (pid.value == 0) return null;
-    final h = OpenProcess(_processQueryLimitedInformation, 0, pid.value);
-    if (h == 0) return null;
-    final buf = calloc<Uint16>(32768).cast<Utf16>();
-    final size = calloc<Uint32>()..value = 32768;
-    try {
-      if (QueryFullProcessImageName(h, 0, buf, size) == 0) return null;
-      return buf.toDartString(length: size.value);
-    } finally {
-      calloc.free(buf);
-      calloc.free(size);
-      CloseHandle(h);
-    }
+    return pid.value;
   } finally {
     calloc.free(pid);
+  }
+}
+
+String? _exePathOf(int pid) {
+  final h = OpenProcess(_processQueryLimitedInformation, 0, pid);
+  if (h == 0) return null;
+  try {
+    return queryImagePath((capacity) => _queryImageName(h, capacity));
+  } finally {
+    CloseHandle(h);
+  }
+}
+
+({String? path, int error}) _queryImageName(int process, int capacity) {
+  final buf = calloc<Uint16>(capacity).cast<Utf16>();
+  final size = calloc<Uint32>()..value = capacity;
+  try {
+    if (QueryFullProcessImageName(process, 0, buf, size) == 0) {
+      return (path: null, error: GetLastError());
+    }
+    return (path: buf.toDartString(length: size.value), error: 0);
+  } finally {
+    calloc.free(buf);
+    calloc.free(size);
   }
 }
 

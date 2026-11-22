@@ -9,6 +9,11 @@ class SyncService {
   final String deviceId;
   final Future<void> Function()? refreshLocal;
 
+  /// True on Android, where each local day is a whole re-collection, so the
+  /// server day is replaced (apps no longer present are deleted). Windows
+  /// accumulates and leaves this false.
+  final bool replaceDays;
+
   Future<void>? _inFlight;
 
   SyncService({
@@ -16,6 +21,7 @@ class SyncService {
     required this.store,
     required this.deviceId,
     this.refreshLocal,
+    this.replaceDays = false,
   });
 
   /// Runs one sync; a call made while another is running returns that Future.
@@ -37,7 +43,7 @@ class SyncService {
       await store.markSynced(day);
       try {
         final apps = await store.dayTotals(day);
-        await repo.upsertDay(deviceId, day, apps);
+        await repo.upsertDay(deviceId, day, apps, replace: replaceDays);
       } catch (_) {
         try {
           await store.markDirty(day);

@@ -11,17 +11,20 @@ class FakeUploader implements UsageUploader {
   bool fail = false;
   Future<void> Function()? onUpsert;
   final upserts = <DateTime>[];
+  final replaceFlags = <bool>[];
   int touches = 0;
 
   @override
   Future<void> upsertDay(
     String deviceId,
     DateTime day,
-    List<AppUsage> apps,
-  ) async {
+    List<AppUsage> apps, {
+    bool replace = false,
+  }) async {
     await onUpsert?.call();
     if (fail) throw Exception('network');
     upserts.add(day);
+    replaceFlags.add(replace);
   }
 
   @override
@@ -46,14 +49,31 @@ class FlakyStore implements LocalStore {
   @override
   Future<void> addDeltas(List<DayAppDelta> d) => inner.addDeltas(d);
   @override
-  Future<void> replaceDay(DateTime day, List<AppUsage> a) =>
-      inner.replaceDay(day, a);
+  Future<bool> replaceDay(
+    DateTime day,
+    List<AppUsage> a, {
+    bool neverShrink = false,
+    bool complete = false,
+  }) => inner.replaceDay(day, a, neverShrink: neverShrink, complete: complete);
+  @override
+  Future<Set<DateTime>> collectedDays() => inner.collectedDays();
+  @override
+  Future<Set<DateTime>> completeDays() => inner.completeDays();
   @override
   Future<List<DateTime>> unsyncedDays() => inner.unsyncedDays();
   @override
   Future<void> markSynced(DateTime day) => inner.markSynced(day);
   @override
   Future<void> markDirty(DateTime day) => inner.markDirty(day);
+  @override
+  Future<void> clearAll() => inner.clearAll();
+  @override
+  Future<String?> readDashCache(String userId) => inner.readDashCache(userId);
+  @override
+  Future<bool> writeDashCache(String userId, String json) =>
+      inner.writeDashCache(userId, json);
+  @override
+  Future<void> close() => inner.close();
 }
 
 void main() {
@@ -78,6 +98,21 @@ void main() {
     expect(await store.unsyncedDays(), isEmpty);
     expect(fake.upserts, [day]);
     expect(fake.touches, 1);
+  });
+
+  test('uploads add to the server day unless replaceDays is set', () async {
+    await svc.syncNow();
+    expect(fake.replaceFlags, [false]);
+
+    await store.addDeltas([delta(1)]);
+    final android = SyncService(
+      repo: fake,
+      store: store,
+      deviceId: 'dev',
+      replaceDays: true,
+    );
+    await android.syncNow();
+    expect(fake.replaceFlags, [false, true]);
   });
 
   test('failed upsert leaves day dirty', () async {

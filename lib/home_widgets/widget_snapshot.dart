@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../core/day.dart';
 import '../core/models.dart';
 import '../core/summary.dart';
@@ -85,7 +87,8 @@ class WidgetSnapshot {
         localToday: localToday,
         now: now,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Previous widget snapshot is malformed; kept as is: $e');
       return previous;
     }
   }

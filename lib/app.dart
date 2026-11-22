@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/log.dart';
+import 'core/error_capture.dart';
 import 'data/session_refresh.dart';
 import 'home_widgets/widget_bridge.dart';
 import 'home_widgets/widget_providers.dart';
@@ -52,7 +54,10 @@ class _MyUseAppState extends State<MyUseApp> {
     if (Platform.isAndroid) {
       _signOutSub = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
         if (s.event == AuthChangeEvent.signedOut) {
-          publishSignedOut(HomeWidgetBridge());
+          fireAndForget(
+            'Publishing signed-out widgets',
+            () => publishSignedOut(HomeWidgetBridge()),
+          );
         }
       });
     }
@@ -130,7 +135,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     // Auto refresh is ours to run (session_refresh.dart). main() starts it,
     // but on Android a pause while signed out may have stopped it.
     _auth.startAutoRefresh();
-    _checkPermission();
+    fireAndForget('Permission check', _checkPermission);
   }
 
   @override
@@ -145,7 +150,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!Platform.isAndroid) return;
     if (state == AppLifecycleState.resumed) {
-      _onResume();
+      fireAndForget('Resume sync', _onResume);
     } else if (state == AppLifecycleState.paused) {
       _auth.stopAutoRefresh();
     }
@@ -157,10 +162,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     adopt: () => adoptPersistedSession(_supabaseUrl),
     startAutoRefresh: _auth.startAutoRefresh,
     sync: () async {
-      if (!mounted) return;
-      // Show other devices' latest data even if this device's sync fails.
-      ref.invalidate(dashboardDataProvider);
-      await _sync();
+      if (mounted) await _sync();
     },
   );
 
@@ -176,20 +178,22 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     }
     if (!mounted) return;
     setState(() => _hasPermission = granted);
-    if (granted) _sync();
+    if (granted) fireAndForget('Sync', _sync);
   }
 
   /// Never throws: every failure is logged, so callers can fire-and-forget.
   Future<void> _sync() async {
     try {
-      final service = await ref.read(syncServiceProvider.future);
-      await service.syncNow();
-      if (mounted) ref.invalidate(dashboardDataProvider);
-    } catch (e) {
-      debugPrint('Sync failed: $e');
+      await syncWithRecovery(ref.read, ref.invalidate);
+    } catch (e, st) {
+      logError('Sync failed', e, st);
     }
-    // Also after a failed sync: publish falls back to local totals offline.
-    if (mounted) await publishWidgetsFromRef(ref);
+    if (!mounted) return;
+    // Reloaded once per attempt, after a failed sync too: other devices'
+    // data may still be newer than what is shown.
+    ref.invalidate(weekDataProvider);
+    // Builds from that reload; offline it falls back to local totals.
+    await publishWidgetsFromRef(ref);
   }
 
   @override
@@ -197,7 +201,9 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
     // Held for the gate's lifetime so the autoDispose provider is neither
     // disposed mid-load nor rebuilt on each resume.
     ref.listen(syncServiceProvider, (_, next) {
-      if (next.hasError) debugPrint('Device setup failed: ${next.error}');
+      if (next case AsyncError(:final error, :final stackTrace)) {
+        logError('Device setup failed', error, stackTrace);
+      }
     });
     final granted = _hasPermission;
     if (granted == null) {
@@ -208,7 +214,7 @@ class _SignedInGateState extends ConsumerState<_SignedInGate>
         collector: ref.read(androidCollectorProvider),
         onGranted: () {
           setState(() => _hasPermission = true);
-          _sync();
+          fireAndForget('Sync', _sync);
         },
       );
     }

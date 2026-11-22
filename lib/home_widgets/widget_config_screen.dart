@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../core/error_capture.dart';
 import 'widget_bridge.dart';
 import 'widget_config.dart';
 import 'widget_preview.dart';
@@ -38,7 +39,7 @@ class _WidgetConfigScreenState extends State<WidgetConfigScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    fireAndForget('Loading widget config', _load);
   }
 
   Future<void> _load() async {

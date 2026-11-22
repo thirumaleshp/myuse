@@ -1,8 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/log.dart';
+import '../data/sync_errors.dart';
+import '../core/error_capture.dart';
 import '../home_widgets/widget_providers.dart';
 import 'dashboard_data.dart';
 import 'device_detail_screen.dart';
@@ -14,34 +15,42 @@ import 'widgets/device_status.dart';
 import 'widgets/total_card.dart';
 import 'widgets/week_chart.dart';
 
-/// Syncs, then reloads every dashboard range. [awaitRange]'s reload is
-/// awaited so pull-to-refresh keeps its spinner until the data lands. Shared
-/// by pull-to-refresh and the AppBar button (RefreshIndicator ignores mouse
-/// drags, so Windows needs the button). Also republishes the home-screen
-/// widget snapshot, after a failed sync too (it falls back to local totals).
+/// Syncs, then reloads the dashboard's shared week data once. With
+/// [awaitReload] the reload is awaited so pull-to-refresh keeps its spinner
+/// until the data lands. Shared by pull-to-refresh and the AppBar button
+/// (RefreshIndicator ignores mouse drags, so Windows needs the button). Also
+/// republishes the home-screen widget snapshot from that same reload, after a
+/// failed sync too (it falls back to local totals).
 Future<void> _syncAndReload(
   BuildContext context,
   WidgetRef ref, {
-  DashRange? awaitRange,
+  bool awaitReload = false,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final service = await ref.read(syncServiceProvider.future);
-    await service.syncNow();
-  } catch (_) {
+    await syncWithRecovery(ref.read, ref.invalidate);
+  } catch (e, st) {
+    logError('Sync failed', e, st);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Sync failed — showing last data')),
+      SnackBar(
+        content: Text(
+          'Sync failed: ${syncFailureReason(e)} — showing last data',
+        ),
+      ),
     );
   }
-  // Not awaited: the widgets' own fetch shouldn't hold the spinner. Never
-  // throws.
-  unawaited(publishWidgetsFromRef(ref));
-  ref.invalidate(dashboardDataProvider);
-  if (awaitRange == null) return;
+  // The ref is unusable once the dashboard is gone.
+  if (!context.mounted) return;
+  ref.invalidate(weekDataProvider);
+  // Not awaited: the widgets shouldn't hold the spinner. It reuses the
+  // reload above rather than fetching again. Never throws.
+  fireAndForget('Widget publish', () => publishWidgetsFromRef(ref));
+  if (!awaitReload) return;
   try {
-    await ref.read(dashboardDataProvider(awaitRange).future);
-  } catch (_) {
+    await ref.read(weekDataProvider.future);
+  } catch (e, st) {
     // The error state is rendered by the provider's own consumers.
+    logError('Dashboard reload failed', e, st);
   }
 }
 
@@ -95,7 +104,7 @@ class _RangeView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(dashboardDataProvider(range));
     return RefreshIndicator(
-      onRefresh: () => _syncAndReload(context, ref, awaitRange: range),
+      onRefresh: () => _syncAndReload(context, ref, awaitReload: true),
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) {
@@ -109,7 +118,7 @@ class _RangeView extends ConsumerWidget {
               Align(
                 alignment: Alignment.centerLeft,
                 child: FilledButton(
-                  onPressed: () => ref.invalidate(dashboardDataProvider(range)),
+                  onPressed: () => ref.invalidate(weekDataProvider),
                   child: const Text('Retry'),
                 ),
               ),

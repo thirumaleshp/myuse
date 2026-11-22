@@ -32,7 +32,11 @@ class WinTracker {
     if (_tickTimer != null) return;
     _tick();
     _tickTimer = Timer.periodic(_tickEvery, (_) => _tick());
-    _flushTimer = Timer.periodic(_flushEvery, (_) => _flushNow());
+    _flushTimer = Timer.periodic(_flushEvery, (_) {
+      _flushNow().catchError(
+        (Object e) => debugPrint('WinTracker flush failed: $e'),
+      );
+    });
   }
 
   Future<void> stop() async {

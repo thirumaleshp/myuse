@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/error_capture.dart';
 import '../platform/android/android_channel.dart';
 
 /// Asks for Android usage access; calls [onGranted] once it is enabled.
@@ -33,7 +34,7 @@ class _PermissionScreenState extends State<PermissionScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
+    if (state == AppLifecycleState.resumed) fireAndForget('Check', _check);
   }
 
   Future<void> _check() async {
@@ -66,7 +67,10 @@ class _PermissionScreenState extends State<PermissionScreen>
               ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => widget.collector.openPermissionSettings(),
+                onPressed: () => fireAndForget(
+                  'Opening usage access settings',
+                  widget.collector.openPermissionSettings,
+                ),
                 child: const Text('Open usage access settings'),
               ),
             ],
