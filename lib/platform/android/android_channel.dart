@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:myuse_usage/myuse_usage.dart';
@@ -7,25 +5,37 @@ import 'package:myuse_usage/myuse_usage.dart';
 import '../../core/day.dart';
 import '../../core/models.dart';
 import '../../data/local_store.dart';
-import 'usage_events.dart';
 
-/// Maps platform-channel event maps, skipping (and logging) malformed ones.
-List<UsageEvent> parseUsageEvents(Iterable<Object?> raw) {
-  final out = <UsageEvent>[];
+/// One window's apps from the plugin's `usageByWindow`, skipping (and
+/// logging) malformed entries, sorted by seconds descending.
+List<AppUsage> parseWindowUsage(Object? raw) {
+  if (raw is! List) {
+    debugPrint('Skipping malformed window usage: $raw');
+    return [];
+  }
+  final out = <AppUsage>[];
   for (final m in raw) {
     try {
       final e = m as Map;
+      final pkg = e['pkg'] as String;
+      final seconds = (e['seconds'] as num).toInt();
+      if (pkg.isEmpty || seconds <= 0) continue;
+      final label = e['label'];
       out.add(
-        UsageEvent(
-          packageName: e['pkg'] as String,
-          type: (e['type'] as num).toInt(),
-          timestampMs: (e['ts'] as num).toInt(),
+        AppUsage(
+          appId: pkg,
+          appName: label is String && label.isNotEmpty ? label : pkg,
+          seconds: seconds,
         ),
       );
     } catch (err) {
-      debugPrint('Skipping malformed usage event: $err');
+      debugPrint('Skipping malformed app usage: $err');
     }
   }
+  out.sort((a, b) {
+    final c = b.seconds.compareTo(a.seconds);
+    return c != 0 ? c : a.appName.compareTo(b.appName);
+  });
   return out;
 }
 
@@ -51,75 +61,55 @@ class AndroidCollector {
   /// Per-app foreground seconds for each of [days], keyed by local midnight
   /// and sorted by seconds descending.
   ///
-  /// One `queryEvents` covers [earliest day start, min(now, latest day end));
-  /// each day is then cut from those events with its own window, so a session
-  /// across midnight is split between the days. `excludedPackages` and
-  /// `appLabels` (for the union of packages) are fetched once.
+  /// One plugin call covers every day: it queries the events for [earliest
+  /// day start, min(now, latest day end)) once and cuts each day from them
+  /// with its own window, so a session across midnight is split between the
+  /// days. The counting itself is the plugin's UsageCounter, which the
+  /// home-screen widgets share.
   Future<Map<DateTime, List<AppUsage>>> collectDays(List<DateTime> days) async {
     final now = _now();
     final result = <DateTime, List<AppUsage>>{
       for (final d in days) dayOf(d): const [],
     };
-    final windows = <DateTime, (int, int)>{};
+    final windows = <(DateTime, int, int)>[];
     for (final start in result.keys) {
       final nextDay = DateTime(start.year, start.month, start.day + 1);
       final end = nextDay.isBefore(now) ? nextDay : now;
       final startMs = start.millisecondsSinceEpoch;
       final endMs = end.millisecondsSinceEpoch;
-      if (endMs > startMs) windows[start] = (startMs, endMs);
+      if (endMs > startMs) windows.add((start, startMs, endMs));
     }
     if (windows.isEmpty) return result;
 
     final raw =
-        await _channel.invokeListMethod<Object?>('queryEvents', {
-          'startMs': windows.values.map((w) => w.$1).reduce(math.min),
-          'endMs': windows.values.map((w) => w.$2).reduce(math.max),
+        await _channel.invokeListMethod<Object?>('usageByWindow', {
+          'windows': [
+            for (final (_, startMs, endMs) in windows) [startMs, endMs],
+          ],
         }) ??
         const [];
-    final events = parseUsageEvents(raw);
-    final excluded = await _excludedPackages();
-
-    final secondsByDay = <DateTime, Map<String, int>>{
-      for (final MapEntry(key: day, value: (startMs, endMs)) in windows.entries)
-        day: foregroundSeconds(events, startMs: startMs, endMs: endMs)
-          ..removeWhere((pkg, s) => s <= 0 || excluded.contains(pkg)),
-    };
-    final packages = {for (final s in secondsByDay.values) ...s.keys};
-    if (packages.isEmpty) return result;
-    final labels = await _appLabels(packages.toList());
-
-    for (final MapEntry(key: day, value: seconds) in secondsByDay.entries) {
-      result[day] = [
-        for (final e in seconds.entries)
-          AppUsage(
-            appId: e.key,
-            appName: labels[e.key] ?? e.key,
-            seconds: e.value,
-          ),
-      ]..sort((a, b) => b.seconds.compareTo(a.seconds));
+    for (var i = 0; i < windows.length && i < raw.length; i++) {
+      result[windows[i].$1] = parseWindowUsage(raw[i]);
     }
     return result;
   }
+}
 
+/// Battery optimisation, which can delay or skip MyUse's background updates
+/// (the 15-minute sync and the widget refresh).
+class AndroidBattery {
+  final MethodChannel _channel;
 
-  Future<Set<String>> _excludedPackages() async {
-    final raw =
-        await _channel.invokeListMethod<Object?>('excludedPackages') ??
-        const [];
-    return raw.whereType<String>().toSet();
-  }
+  AndroidBattery({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel(myuseUsageChannel);
 
-  Future<Map<String, String>> _appLabels(List<String> packages) async {
-    final raw =
-        await _channel.invokeMapMethod<Object?, Object?>('appLabels', {
-          'packages': packages,
-        }) ??
-        const {};
-    return {
-      for (final MapEntry(:key, :value) in raw.entries)
-        if (key is String && value is String) key: value,
-    };
-  }
+  /// True when MyUse is exempt, so its background updates run on time.
+  Future<bool> isUnrestricted() async =>
+      await _channel.invokeMethod<bool>('ignoresBatteryOptimizations') ?? false;
+
+  /// Opens the screen where the user can exempt MyUse.
+  Future<void> openSettings() =>
+      _channel.invokeMethod<void>('openBatteryOptimizationSettings');
 }
 
 /// The Android `refreshLocal` for SyncService, when usage access is granted.

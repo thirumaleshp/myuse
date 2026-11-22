@@ -2,15 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myuse/core/models.dart';
 import 'package:myuse/platform/android/android_channel.dart';
-import 'package:myuse/platform/android/usage_events.dart';
 import 'package:myuse_usage/myuse_usage.dart';
 
-/// Answers the usage channel from canned data and counts the calls.
+/// Answers the usage channel from canned data and records the calls.
 class FakeUsageChannel {
   final calls = <MethodCall>[];
-  List<Object?> events = [];
-  List<Object?> excluded = ['com.launcher'];
-  Map<Object?, Object?> labels = {'com.yt': 'YouTube', 'com.maps': 'Maps'};
+
+  /// The `usageByWindow` reply: one list of apps per requested window.
+  List<Object?> windows = [];
+  bool? unrestricted = true;
 
   int count(String method) => calls.where((c) => c.method == method).length;
 
@@ -20,19 +20,18 @@ class FakeUsageChannel {
   Future<Object?> handle(MethodCall call) async {
     calls.add(call);
     return switch (call.method) {
-      'queryEvents' => events,
-      'excludedPackages' => excluded,
-      'appLabels' => labels,
+      'usageByWindow' => windows,
       'hasPermission' => true,
+      'ignoresBatteryOptimizations' => unrestricted,
       _ => null,
     };
   }
 }
 
-Map<String, Object?> ev(String pkg, int type, DateTime at) => {
+Map<String, Object?> app(String pkg, String label, int seconds) => {
   'pkg': pkg,
-  'type': type,
-  'ts': at.millisecondsSinceEpoch,
+  'label': label,
+  'seconds': seconds,
 };
 
 void main() {
@@ -47,6 +46,8 @@ void main() {
   late FakeUsageChannel fake;
   late AndroidCollector collector;
 
+  int ms(DateTime t) => t.millisecondsSinceEpoch;
+
   setUp(() {
     fake = FakeUsageChannel();
     messenger.setMockMethodCallHandler(channel, fake.handle);
@@ -54,78 +55,53 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  test(
-    'several days take one query, one exclusion list, one label lookup',
-    () async {
-      fake.events = [
-        // 10 min on 15 Nov.
-        ev('com.maps', UsageEvent.resumed, DateTime(2026, 11, 15, 9)),
-        ev('com.maps', UsageEvent.paused, DateTime(2026, 11, 15, 9, 10)),
-        // Across midnight into 17 Nov: 5 min each side.
-        ev('com.yt', UsageEvent.resumed, DateTime(2026, 11, 16, 23, 55)),
-        ev('com.yt', UsageEvent.paused, DateTime(2026, 11, 17, 0, 5)),
-        // The launcher is excluded.
-        ev('com.launcher', UsageEvent.resumed, DateTime(2026, 11, 17, 1)),
-        ev('com.launcher', UsageEvent.paused, DateTime(2026, 11, 17, 1, 30)),
-      ];
+  test('several days take one plugin call, each with its own window', () async {
+    fake.windows = [
+      [app('com.yt', 'YouTube', 300)],
+      [app('com.yt', 'YouTube', 300)],
+      [app('com.maps', 'Maps', 600)],
+    ];
 
-      final result = await collector.collectDays([today, yesterday, twoAgo]);
+    final result = await collector.collectDays([today, yesterday, twoAgo]);
 
-      expect(fake.count('queryEvents'), 1);
-      expect(fake.count('excludedPackages'), 1);
-      expect(fake.count('appLabels'), 1);
-      expect(fake.only('queryEvents').arguments, {
-        'startMs': twoAgo.millisecondsSinceEpoch,
-        'endMs': now.millisecondsSinceEpoch,
-      });
-      expect(
-        (fake.only('appLabels').arguments as Map)['packages'],
-        unorderedEquals(['com.yt', 'com.maps']),
-      );
-      expect(result[twoAgo], [
+    expect(fake.count('usageByWindow'), 1);
+    expect(fake.only('usageByWindow').arguments, {
+      'windows': [
+        [ms(today), ms(now)],
+        [ms(yesterday), ms(today)],
+        [ms(twoAgo), ms(yesterday)],
+      ],
+    });
+    expect(result, {
+      today: [
+        const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 300),
+      ],
+      yesterday: [
+        const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 300),
+      ],
+      twoAgo: [
         const AppUsage(appId: 'com.maps', appName: 'Maps', seconds: 600),
-      ]);
-      expect(result[yesterday], [
-        const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 300),
-      ]);
-      expect(result[today], [
-        const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 300),
-      ]);
-    },
-  );
-
-  test('a PAUSED on a later day leaves an earlier empty day empty', () async {
-    fake.events = [ev('com.yt', UsageEvent.paused, DateTime(2026, 11, 17, 9))];
-    final result = await collector.collectDays([today, yesterday]);
-    expect(result[yesterday], isEmpty);
-    expect(result[today], [
-      const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 9 * 3600),
-    ]);
+      ],
+    });
   });
 
-  test('a day still open ends the query at now', () async {
+  test('a day still open ends its window at now', () async {
     await collector.collectDays([today]);
-    expect(fake.only('queryEvents').arguments, {
-      'startMs': today.millisecondsSinceEpoch,
-      'endMs': now.millisecondsSinceEpoch,
+    expect(fake.only('usageByWindow').arguments, {
+      'windows': [
+        [ms(today), ms(now)],
+      ],
     });
   });
 
   test('collectDay delegates to collectDays', () async {
-    fake.events = [
-      ev('com.yt', UsageEvent.resumed, DateTime(2026, 11, 17, 10)),
-      ev('com.yt', UsageEvent.paused, DateTime(2026, 11, 17, 10, 1)),
+    fake.windows = [
+      [app('com.yt', 'YouTube', 60)],
     ];
     expect(await collector.collectDay(DateTime(2026, 11, 17, 8)), [
       const AppUsage(appId: 'com.yt', appName: 'YouTube', seconds: 60),
     ]);
-    expect(fake.count('queryEvents'), 1);
-  });
-
-  test('no usage skips the label lookup', () async {
-    final result = await collector.collectDays([today, yesterday]);
-    expect(result, {today: isEmpty, yesterday: isEmpty});
-    expect(fake.count('appLabels'), 0);
+    expect(fake.count('usageByWindow'), 1);
   });
 
   test('a future day needs no channel call at all', () async {
@@ -134,18 +110,57 @@ void main() {
     expect(fake.calls, isEmpty);
   });
 
-  test('malformed plugin data is skipped, not fatal', () async {
-    fake.events = [
-      'not a map',
-      {'pkg': 7, 'type': 1, 'ts': 0},
-      {'pkg': 'com.yt', 'type': 'resumed', 'ts': 0},
-      ev('com.yt', UsageEvent.resumed, DateTime(2026, 11, 17, 10)),
-      ev('com.yt', UsageEvent.paused, DateTime(2026, 11, 17, 10, 2)),
+  test('apps are sorted by seconds, highest first', () async {
+    fake.windows = [
+      [
+        app('com.maps', 'Maps', 60),
+        app('com.yt', 'YouTube', 900),
+        app('com.chat', 'Chat', 300),
+      ],
     ];
-    fake.excluded = ['com.launcher', 3, null];
-    fake.labels = {'com.yt': 42, 9: 'x'};
-    expect(await collector.collectDays([today]), {
+    final apps = (await collector.collectDays([today]))[today]!;
+    expect(apps.map((a) => a.appId), ['com.yt', 'com.chat', 'com.maps']);
+  });
+
+  test('a short reply leaves the remaining days empty', () async {
+    fake.windows = [
+      [app('com.yt', 'YouTube', 60)],
+    ];
+    final result = await collector.collectDays([today, yesterday]);
+    expect(result[today], hasLength(1));
+    expect(result[yesterday], isEmpty);
+  });
+
+  test('malformed plugin data is skipped, not fatal', () async {
+    fake.windows = [
+      [
+        'not a map',
+        {'pkg': 7, 'label': 'x', 'seconds': 1},
+        {'pkg': 'com.maps', 'label': 'Maps', 'seconds': 'many'},
+        {'pkg': '', 'label': 'Blank', 'seconds': 5},
+        {'pkg': 'com.zero', 'label': 'Zero', 'seconds': 0},
+        {'pkg': 'com.yt', 'label': 42, 'seconds': 120},
+      ],
+      'not a list',
+    ];
+    expect(await collector.collectDays([today, yesterday]), {
       today: [const AppUsage(appId: 'com.yt', appName: 'com.yt', seconds: 120)],
+      yesterday: isEmpty,
+    });
+  });
+
+  group('AndroidBattery', () {
+    test('reports whether MyUse is exempt', () async {
+      expect(await AndroidBattery().isUnrestricted(), isTrue);
+      fake.unrestricted = false;
+      expect(await AndroidBattery().isUnrestricted(), isFalse);
+      fake.unrestricted = null;
+      expect(await AndroidBattery().isUnrestricted(), isFalse);
+    });
+
+    test('opens the battery settings', () async {
+      await AndroidBattery().openSettings();
+      expect(fake.count('openBatteryOptimizationSettings'), 1);
     });
   });
 }
