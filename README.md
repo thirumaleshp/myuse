@@ -125,3 +125,7 @@ MyUse stores only app names and how long each was used. It does not record windo
 - **"Building with plugins requires symlink support"**: Windows Developer Mode is off. Run `start ms-settings:developers`, turn on Developer Mode, then build again.
 - **"Missing Supabase config"**: the app was built or run without the keys. Add `--dart-define=SUPABASE_URL=...` and `--dart-define=SUPABASE_ANON_KEY=...` (or `--dart-define-from-file=env.json`) and rebuild.
 - **Sign-up says to confirm your email, or you can't sign in after sign-up**: Supabase is waiting for you to click the confirmation link it emailed. Click it, or turn off "Confirm email" under Authentication, then Providers, then Email.
+
+
+
+W4QADS
